@@ -197,7 +197,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
   },
   trial: {
     enabled: true,
-    price: 1500,
+    price: 2000,
     allowSelfBooking: true,
     maxPerClient: 1,
   },
@@ -275,7 +275,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
       },
       {
         question: 'Can I try a session first?',
-        answer: 'Yes! A trial session costs 1,500 KZT. Book it in the app or leave a request and we will contact you.',
+        answer: 'Yes! A trial session costs 2,000 KZT. Book it in the app or leave a request and we will contact you.',
       },
       {
         question: 'How do I pay?',

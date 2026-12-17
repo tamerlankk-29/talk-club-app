@@ -2642,7 +2642,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Assign the trial to a session (creates the client profile and a pending 1,500 KZT payment) */
+        /** Assign the trial to a session (creates the client profile and a pending payment at the trial price) */
         post: operations["Trials_schedule"];
         delete?: never;
         options?: never;
