@@ -140,9 +140,9 @@ We are not a traditional language school. People come to Talk Club to **speak** 
     kk: 'Сабақтың алдындағы күні 20:00-ге дейін бас тартсаңыз, келу абонементке қайтарылады. Кеш бас тартқанда немесе келмегенде келу есептен шығарылады.',
   },
   'Can I try a session first?': { ru: 'Можно ли сначала попробовать?', kk: 'Алдымен байқап көруге бола ма?' },
-  'Yes! A trial session costs 1,500 KZT. Book it in the app or leave a request and we will contact you.': {
-    ru: 'Да! Пробное занятие стоит 1 500 ₸. Запишитесь в приложении или оставьте заявку, и мы свяжемся с вами.',
-    kk: 'Иә! Сынақ сабағы 1 500 ₸ тұрады. Қолданбада жазылыңыз немесе өтінім қалдырыңыз, біз сізбен хабарласамыз.',
+  'Yes! A trial session costs 2,000 KZT. Book it in the app or leave a request and we will contact you.': {
+    ru: 'Да! Пробное занятие стоит 2 000 ₸. Запишитесь в приложении или оставьте заявку, и мы свяжемся с вами.',
+    kk: 'Иә! Сынақ сабағы 2 000 ₸ тұрады. Қолданбада жазылыңыз немесе өтінім қалдырыңыз, біз сізбен хабарласамыз.',
   },
   'How do I pay?': { ru: 'Как оплатить?', kk: 'Қалай төлеймін?' },
   'Choose a membership in the app. You pay by cash or card at the club reception. Your membership is activated as soon as the payment is confirmed.': {

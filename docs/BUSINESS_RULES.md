@@ -89,7 +89,7 @@ Plans, prices and validity are editable (Admin → Memberships → Plans); chang
 
 ## Trials
 
-- Trial session price 1,500 ₸ ⚙️, one per client ⚙️, only in sessions open to trials.
+- Trial session price 2,000 ₸ ⚙️, one per client ⚙️, only in sessions open to trials.
 - Clients can book a trial themselves ⚙️ (if they never had a membership) or leave a request on the website; staff schedule requests into a session.
 - After the trial staff record attendance and the outcome (interested / bought / not interested); automations create follow-up tasks.
 

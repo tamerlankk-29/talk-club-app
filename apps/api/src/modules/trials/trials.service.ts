@@ -49,7 +49,7 @@ export class TrialsService {
     private readonly clock: ClockService,
   ) {}
 
-  /** Public trial request form ("Book a trial — 1,500 KZT"). Creates or updates the CRM lead. */
+  /** Public trial request form ("Book a trial"). Creates or updates the CRM lead. */
   async request(input: TrialRequestInput): Promise<{ id: string; status: TrialStatus; price: number }> {
     const trialSettings = await this.settings.get('trial');
     if (!trialSettings.enabled) throw new DomainError('BOOKING_TRIALS_DISABLED');
