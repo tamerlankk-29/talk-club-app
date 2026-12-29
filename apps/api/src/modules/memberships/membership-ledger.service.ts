@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { MembershipTransaction, MembershipTxType } from '@prisma/client';
 import { DomainError } from '../../common/errors/domain-error';
 import { ErrorCode } from '../../common/errors/error-codes';
+import { computeMembershipExpiry, hasStarted, NOT_STARTED_EXPIRY } from '../../domain/membership-rules';
 import { lockRows, Tx } from '../../prisma/prisma.service';
 
 export interface LedgerEntryInput {
@@ -36,7 +37,7 @@ export class MembershipLedgerService {
     if (entry.delta !== 0) {
       await tx.membership.update({ where: { id: entry.membershipId }, data: { visitsRemaining: balance } });
     }
-    return tx.membershipTransaction.create({
+    const row = await tx.membershipTransaction.create({
       data: {
         membershipId: entry.membershipId,
         type: entry.type,
@@ -48,6 +49,33 @@ export class MembershipLedgerService {
         expiresAtBefore: entry.expiresAtBefore ?? null,
         expiresAtAfter: entry.expiresAtAfter ?? null,
       },
+    });
+    if (entry.bookingId) await this.syncValidity(tx, entry.membershipId);
+    return row;
+  }
+
+  /**
+   * Counts the validity from the earliest session that used a visit: attended, missed, cancelled too
+   * late or still ahead. A booking cancelled in time gives the visit back, so it does not count, and
+   * without any other session the membership is "not started" again. Fixed expiry dates stay as they are.
+   */
+  async syncValidity(tx: Tx, membershipId: string): Promise<void> {
+    await lockRows(tx, 'memberships', [membershipId]);
+    const m = await tx.membership.findUniqueOrThrow({ where: { id: membershipId } });
+    if (m.status !== 'ACTIVE' || m.validityDays === null) return;
+    const first = await tx.booking.findFirst({
+      where: { membershipId, visitDeducted: true, visitReturned: false },
+      orderBy: { session: { startsAt: 'asc' } },
+      select: { session: { select: { startsAt: true, location: { select: { timezone: true } } } } },
+    });
+    const firstSessionAt = first?.session.startsAt ?? null;
+    if (firstSessionAt?.getTime() === m.firstSessionAt?.getTime()) return;
+    const expiresAt = first ? computeMembershipExpiry(first.session.startsAt, m.validityDays, first.session.location.timezone) : NOT_STARTED_EXPIRY;
+    // Days added by staff stay visible as the difference between the two dates.
+    const extendedBy = first && hasStarted(m) ? m.expiresAt.getTime() - m.originalExpiresAt.getTime() : 0;
+    await tx.membership.update({
+      where: { id: membershipId },
+      data: { firstSessionAt, expiresAt, originalExpiresAt: new Date(expiresAt.getTime() - extendedBy) },
     });
   }
 

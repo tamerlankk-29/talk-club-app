@@ -115,8 +115,10 @@ export class ClientMembershipSummaryDto {
   planName: string;
   visitsRemaining: number;
   visitsTotal: number;
-  expiresAt: Date;
-  expiresOn: string;
+  validityDays: number | null;
+  /** Null until the first session: the validity has not started */
+  expiresAt: Date | null;
+  expiresOn: string | null;
   status: string;
 }
 

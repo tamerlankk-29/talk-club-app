@@ -33,9 +33,11 @@ export interface ImportTexts {
   expiryNeeded: string;
   validUntilPast: string;
   sharedExpiry: (n: number, until: string) => string;
-  saleExpiry: (n: number, days: number) => string;
+  firstVisitExpiry: (n: number, days: number) => string;
+  notStarted: (n: number, days: number) => string;
+  firstVisitUnknown: string;
   lateExpiry: (n: number, until: string) => string;
-  saleExpiryOver: (date: string) => string;
+  firstVisitExpiryOver: (date: string) => string;
   column: { phone: string; balance: string; expiry: string; date: string; amount: string; name: string };
 }
 
@@ -69,9 +71,11 @@ export const IMPORT_TEXTS: Record<Locale, ImportTexts> = {
     teacherCreated: (n) => `Teacher "${n}" is not in the app: a hidden profile is created`,
     pastUnmarked: (n) => `Past visits without an attendance mark in Altegio, counted as attended: ${n}`,
     expiryNeeded: 'The file has no expiry dates. Choose how long these memberships are valid',
-    saleExpiry: (n, d) => `Memberships that are valid for ${d} days from the sale: ${n}`,
-    lateExpiry: (n, d) => `Memberships sold earlier but still active in Altegio, valid until ${d}: ${n}`,
-    saleExpiryOver: (d) => `Active in Altegio, but counted from the sale it ended on ${d}. Enter a date for such memberships`,
+    firstVisitExpiry: (n, d) => `Memberships that are valid for ${d} days from the first visit: ${n}`,
+    notStarted: (n, d) => `Memberships without visits yet: ${n}. Their ${d} days start with the first session here`,
+    firstVisitUnknown: 'Visits were used, but the file does not say when the first one was. Enter a date for such memberships',
+    lateExpiry: (n, d) => `Memberships started earlier but still active in Altegio, valid until ${d}: ${n}`,
+    firstVisitExpiryOver: (d) => `Active in Altegio, but counted from the first visit it ended on ${d}. Enter a date for such memberships`,
     validUntilPast: 'The date until which memberships are valid must be in the future',
     sharedExpiry: (n, d) => `Memberships that get the expiry date ${d}, because the file has none: ${n}`,
     missingColumns: (c, f) => `The file has no column for: ${c}. Columns in the file: ${f}`,
@@ -106,9 +110,11 @@ export const IMPORT_TEXTS: Record<Locale, ImportTexts> = {
     teacherCreated: (n) => `Преподавателя «${n}» нет в приложении: для него создаётся скрытый профиль`,
     pastUnmarked: (n) => `Прошлые визиты без отметки в Altegio, засчитаны как посещённые: ${n}`,
     expiryNeeded: 'В файле нет срока действия абонементов. Укажите, сколько они действуют',
-    saleExpiry: (n, d) => `Абонементы со сроком ${d} дн. от даты продажи: ${n}`,
-    lateExpiry: (n, d) => `Абонементы, проданные раньше, но ещё действующие в Altegio, со сроком до ${d}: ${n}`,
-    saleExpiryOver: (d) => `В Altegio действует, но по дате продажи срок закончился ${d}. Укажите дату для таких абонементов`,
+    firstVisitExpiry: (n, d) => `Абонементы со сроком ${d} дн. от первого посещения: ${n}`,
+    notStarted: (n, d) => `Абонементы без посещений: ${n}. Их срок, ${d} дн., начнётся с первого занятия в приложении`,
+    firstVisitUnknown: 'Посещения уже списывались, но в файле нет даты первого. Укажите дату для таких абонементов',
+    lateExpiry: (n, d) => `Абонементы, начатые раньше, но ещё действующие в Altegio, со сроком до ${d}: ${n}`,
+    firstVisitExpiryOver: (d) => `В Altegio действует, но от первого посещения срок закончился ${d}. Укажите дату для таких абонементов`,
     validUntilPast: 'Дата, до которой действуют абонементы, должна быть в будущем',
     sharedExpiry: (n, d) => `Абонементы, которым ставится срок до ${d}, потому что в файле его нет: ${n}`,
     missingColumns: (c, f) => `В файле не найден столбец: ${c}. Столбцы файла: ${f}`,
@@ -143,9 +149,11 @@ export const IMPORT_TEXTS: Record<Locale, ImportTexts> = {
     teacherCreated: (n) => `«${n}» мұғалімі қолданбада жоқ: жасырын профиль құрылады`,
     pastUnmarked: (n) => `Altegio-да белгіленбеген өткен келулер қатысқан деп есептелді: ${n}`,
     expiryNeeded: 'Файлда абонементтердің мерзімі жоқ. Олардың қанша уақыт жарамды екенін көрсетіңіз',
-    saleExpiry: (n, d) => `Сатылған күннен бастап ${d} күн жарамды абонементтер: ${n}`,
-    lateExpiry: (n, d) => `Бұрын сатылған, бірақ Altegio-да әлі жарамды, ${d} дейінгі абонементтер: ${n}`,
-    saleExpiryOver: (d) => `Altegio-да жарамды, бірақ сатылған күні бойынша мерзімі ${d} аяқталған. Мұндай абонементтер үшін күнді көрсетіңіз`,
+    firstVisitExpiry: (n, d) => `Бірінші келуден бастап ${d} күн жарамды абонементтер: ${n}`,
+    notStarted: (n, d) => `Әлі келу болмаған абонементтер: ${n}. Олардың ${d} күндік мерзімі қосымшадағы бірінші сабақтан басталады`,
+    firstVisitUnknown: 'Келулер пайдаланылған, бірақ файлда біріншісінің күні жоқ. Мұндай абонементтер үшін күнді көрсетіңіз',
+    lateExpiry: (n, d) => `Бұрын басталған, бірақ Altegio-да әлі жарамды, ${d} дейінгі абонементтер: ${n}`,
+    firstVisitExpiryOver: (d) => `Altegio-да жарамды, бірақ бірінші келуден бастап есептегенде мерзімі ${d} аяқталған. Мұндай абонементтер үшін күнді көрсетіңіз`,
     validUntilPast: 'Абонементтер жарамды болатын күн болашақта болуы керек',
     sharedExpiry: (n, d) => `Файлда мерзімі болмағандықтан, ${d} дейін жарамды болатын абонементтер: ${n}`,
     missingColumns: (c, f) => `Файлда мына баған табылмады: ${c}. Файлдағы бағандар: ${f}`,

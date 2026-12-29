@@ -61,9 +61,9 @@ export const PUBLIC_OFFER_TEXT = `# Public Offer — Talk Club Memberships
 By paying for a membership you accept this offer.
 
 1. **Subject.** Talk Club provides English speaking-club sessions with native-speaker teachers in groups of up to 7 participants. A session lasts 90 minutes.
-2. **Memberships.** A membership includes a number of visits and is valid for 35 days from activation (unless another validity is stated for the plan). Visits can be used at any pace during the validity period; unused visits expire with the membership.
+2. **Memberships.** A membership includes a number of visits and is valid for 35 days from the first session (unless another validity is stated for the plan). A booking cancelled in time does not start this period. Visits can be used at any pace during the validity period; unused visits expire with the membership.
 3. **Booking and cancellation.** Visits are reserved when booking in the app. Cancellation before 20:00 on the day before the session returns the visit; later cancellations and no-shows use it.
-4. **Price and payment.** Prices are shown in the app in tenge (KZT). The membership is activated after the payment is confirmed.
+4. **Price and payment.** Prices are shown in the app in tenge (KZT). Visits are credited after the payment is confirmed.
 5. **Extensions and refunds.** In exceptional cases (illness, family emergency) Talk Club may extend a membership. Refunds are handled individually according to the law.
 6. **Trial session.** A trial session costs 2,000 KZT.
 

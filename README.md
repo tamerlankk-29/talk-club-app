@@ -24,7 +24,7 @@ business logic.
   overlap checks, waitlist with timed seat offers, trial sessions. Concurrency-safe:
   row locks plus database constraints make double-booking and overselling impossible.
 - **Membership engine** — LITE 4 / STANDARD 8 / INTENSIVE 12 / UNLIMITED 20 visits,
-  35-day validity. Every visit change is an entry in a **visit ledger**, so balances
+  35-day validity from the first session. Every visit change is an entry in a **visit ledger**, so balances
   are auditable and can't drift.
 - **Cancellation policy** — free until 20:00 the day before (configurable); later
   cancellations and no-shows use the visit. Clients always see the exact deadline

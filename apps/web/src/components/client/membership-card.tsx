@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 /** The hero membership card: remaining visits, usage and expiry at a glance. */
 export function MembershipCard({ membership, action, className }: { membership: Membership; action?: 'book' | 'details' | 'none'; className?: string }) {
   const credited = Math.max(membership.visitsCredited, membership.visitsUsed + membership.visitsRemaining);
-  const expiringSoon = membership.daysLeft <= 7 && membership.status === 'ACTIVE';
+  const expiringSoon = membership.daysLeft !== null && membership.daysLeft <= 7 && membership.status === 'ACTIVE';
   const usedUp = membership.status === 'USED_UP';
   const t = useT(membershipMessages);
   return (
@@ -39,7 +39,7 @@ export function MembershipCard({ membership, action, className }: { membership: 
         <div className="mt-2 flex justify-between text-xs text-white/75">
           <span>{t.visitsUsed(membership.visitsUsed)}</span>
           <span className="inline-flex items-center gap-1">
-            <CalendarClock className="h-3.5 w-3.5" /> {t.expires(fmt.date(membership.expiresAt))}
+            <CalendarClock className="h-3.5 w-3.5" /> {membership.expiresAt ? t.expires(fmt.date(membership.expiresAt)) : t.fromFirstSession(membership.validityDays ?? 0)}
           </span>
         </div>
         {action !== 'none' && (

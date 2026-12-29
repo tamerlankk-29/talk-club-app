@@ -190,7 +190,7 @@ export class GiftCertificatesService {
       return created;
     });
     await this.memberships.publishActivated(membership, { userId: actor.id, source });
-    return { membershipId: membership.id, planName: membership.planName, visits: membership.visitsTotal, expiresAt: membership.expiresAt };
+    return { membershipId: membership.id, planName: membership.planName, visits: membership.visitsTotal, validityDays: membership.validityDays! };
   }
 
   private newCode(): string {

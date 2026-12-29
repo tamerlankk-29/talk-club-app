@@ -1,13 +1,23 @@
 import { zoned } from '../common/utils/time';
 
 /**
- * Membership validity: purchased on day D with validity N days → valid through
- * the end of local day D + N ("Purchased 24 September → Expiration 29 October"
+ * Membership validity: the first session on day D with validity N days → valid through
+ * the end of local day D + N ("First session 24 September → Expiration 29 October"
  * for a 35-day plan). Visits can be used in any rhythm until then; unused visits
  * are never expired early.
  */
 export function computeMembershipExpiry(startsAt: Date, validityDays: number, tz: string): Date {
   return zoned(startsAt, tz).startOf('day').plus({ days: validityDays }).endOf('day').toJSDate();
+}
+
+/**
+ * Expiry of a membership that has no first session yet. A real date far away, so such a membership
+ * counts as valid everywhere and is used after those that expire sooner. The API shows it as null.
+ */
+export const NOT_STARTED_EXPIRY = new Date('2999-12-31T00:00:00.000Z');
+
+export function hasStarted(m: { expiresAt: Date }): boolean {
+  return m.expiresAt.getTime() < NOT_STARTED_EXPIRY.getTime();
 }
 
 export function extendExpiry(expiresAt: Date, days: number, tz: string): Date {

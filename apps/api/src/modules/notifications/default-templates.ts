@@ -189,7 +189,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     description: 'Sent when a membership becomes active.',
     category: 'TRANSACTIONAL',
     title: 'Your {{planName}} membership is active',
-    body: '{{visits}} visits, valid until {{expiryDate}}. Time to book your next session!',
+    body: '{{visits}} visits, {{validity}}. Time to book your next session!',
     buttonLabel: 'Book a session',
     buttonUrl: '/schedule',
     channels: ['IN_APP', 'PUSH', 'TELEGRAM'],

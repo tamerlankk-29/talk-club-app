@@ -14,6 +14,7 @@ import { generateOccurrences } from '../../domain/recurrence';
 import { Db, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CatalogService } from '../catalog/catalog.service';
+import { MembershipLedgerService } from '../memberships/membership-ledger.service';
 import { SettingsService } from '../settings/settings.service';
 import {
   CreateSessionDto,
@@ -54,6 +55,7 @@ export class SessionsService {
     private readonly audit: AuditService,
     private readonly events: EventBus,
     private readonly clock: ClockService,
+    private readonly ledger: MembershipLedgerService,
   ) {}
 
   // ─── Queries ───
@@ -171,6 +173,9 @@ export class SessionsService {
         where: { sessionId: id, status: 'BOOKED', confirmedAt: { not: null } },
         data: { confirmedAt: null, confirmedById: null, confirmationSource: null },
       });
+      // It may be somebody's first session, which their membership is counted from.
+      const paidBy = await this.prisma.booking.findMany({ where: { sessionId: id, membershipId: { not: null } }, distinct: ['membershipId'], select: { membershipId: true } });
+      for (const { membershipId } of paidBy) await this.prisma.transaction((tx) => this.ledger.syncValidity(tx, membershipId!));
     }
 
     const changes: SessionUpdatedEvent['changes'] = [];

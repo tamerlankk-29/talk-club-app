@@ -65,7 +65,7 @@ function Membership() {
         <Section title={t.alsoActive}>
           <div className="space-y-2">
             {others.map((m) => (
-              <MembershipRow key={m.id} id={m.id} name={m.planName} status={m.status} detail={t.activeDetail(m.visitsRemaining, m.visitsCredited, fmt.dayMonth(m.expiresAt))} />
+              <MembershipRow key={m.id} id={m.id} name={m.planName} status={membershipBadge(m)} detail={m.expiresAt ? t.activeDetail(m.visitsRemaining, m.visitsCredited, fmt.dayMonth(m.expiresAt)) : `${m.visitsRemaining} / ${m.visitsCredited} · ${t.fromFirstSession(m.validityDays ?? 0)}`} />
             ))}
           </div>
         </Section>
@@ -87,7 +87,7 @@ function Membership() {
                 id={m.id}
                 name={m.planName}
                 status={m.status}
-                detail={t.pastDetail(m.visitsUsed, m.visitsCredited, fmt.dateShort(m.startsAt), fmt.dateShort(m.expiresAt))}
+                detail={t.pastDetail(m.visitsUsed, m.visitsCredited, fmt.dateShort(m.firstSessionAt ?? m.startsAt), m.expiresAt ? fmt.dateShort(m.expiresAt) : '—')}
               />
             ))}
           </div>
@@ -134,4 +134,5 @@ function MembershipRow({ id, name, status, detail }: { id: string; name: string;
       <ChevronRight className="h-5 w-5 text-subtle" />
     </Link>
   );
-}
+}import { membershipBadge } from '@/lib/utils';
+

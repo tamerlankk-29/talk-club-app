@@ -12,7 +12,7 @@ const TZ = 'Asia/Almaty';
 const at = (s: string) => DateTime.fromFormat(s, 'yyyy-MM-dd HH:mm', { zone: TZ }).toJSDate();
 
 describe('membership rules', () => {
-  it('is valid for 35 days: purchased 24 September → valid through 29 October', () => {
+  it('is valid for 35 days: first session 24 September → valid through 29 October', () => {
     const expiry = computeMembershipExpiry(at('2026-09-24 14:10'), 35, TZ);
     expect(DateTime.fromJSDate(expiry, { zone: TZ }).toFormat('yyyy-MM-dd HH:mm:ss')).toBe('2026-10-29 23:59:59');
   });

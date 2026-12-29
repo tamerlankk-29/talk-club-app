@@ -181,7 +181,7 @@ columns. The aliases are in `data-transfer.service.ts` (`A`), value formats in `
 an email. Foreign numbers without a "+" are understood.
 
 **Memberships.** The Altegio report (Loyalty → Memberships → Excel) has a line per write-off and no
-expiry date, so the import screen asks for it: a number of days from the sale (35 by default, plus a date for older
+expiry date, so the import screen asks for it: a number of days from the first visit, i.e. the earliest write-off (35 by default; without write-offs the period starts with the first session here; plus a date for older
 memberships that are still active in Altegio) or one date for all. A file with its own expiry column
 does not need it. Matched by the Altegio number (`memberships.external_ref`). Importing a newer file
 updates the balance and expiry date as long as the membership has not been used here; after that it

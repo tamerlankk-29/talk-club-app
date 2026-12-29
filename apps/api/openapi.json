@@ -12491,7 +12491,7 @@
             "name": "validDays",
             "required": false,
             "in": "query",
-            "description": "Memberships only, when the file has no expiry date: how many days they last from the sale",
+            "description": "Memberships only, when the file has no expiry date: how many days they last from the first visit",
             "schema": {
               "minimum": 1,
               "maximum": 366,
@@ -15170,21 +15170,37 @@
             "format": "date-time",
             "type": "string"
           },
+          "validityDays": {
+            "type": "number",
+            "nullable": true,
+            "description": "Days counted from the first session; null when the expiry date is fixed"
+          },
+          "firstSessionAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Session the validity is counted from; null until there is one"
+          },
           "expiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Null until the first session: the validity has not started"
           },
           "originalExpiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "expiresOn": {
             "type": "string",
-            "description": "Last valid day in club time, yyyy-MM-dd"
+            "nullable": true,
+            "description": "Last valid day in club time, yyyy-MM-dd; null until the first session"
           },
           "daysLeft": {
             "type": "number",
-            "description": "Whole days left until expiry (0 on the last day, negative when expired)"
+            "nullable": true,
+            "description": "Whole days left until expiry (0 on the last day, negative when expired); null until the first session"
           },
           "isRenewal": {
             "type": "boolean"
@@ -15216,6 +15232,8 @@
           "price",
           "currency",
           "startsAt",
+          "validityDays",
+          "firstSessionAt",
           "expiresAt",
           "originalExpiresAt",
           "expiresOn",
@@ -15446,21 +15464,37 @@
             "format": "date-time",
             "type": "string"
           },
+          "validityDays": {
+            "type": "number",
+            "nullable": true,
+            "description": "Days counted from the first session; null when the expiry date is fixed"
+          },
+          "firstSessionAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Session the validity is counted from; null until there is one"
+          },
           "expiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Null until the first session: the validity has not started"
           },
           "originalExpiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "expiresOn": {
             "type": "string",
-            "description": "Last valid day in club time, yyyy-MM-dd"
+            "nullable": true,
+            "description": "Last valid day in club time, yyyy-MM-dd; null until the first session"
           },
           "daysLeft": {
             "type": "number",
-            "description": "Whole days left until expiry (0 on the last day, negative when expired)"
+            "nullable": true,
+            "description": "Whole days left until expiry (0 on the last day, negative when expired); null until the first session"
           },
           "isRenewal": {
             "type": "boolean"
@@ -15498,6 +15532,8 @@
           "price",
           "currency",
           "startsAt",
+          "validityDays",
+          "firstSessionAt",
           "expiresAt",
           "originalExpiresAt",
           "expiresOn",
@@ -15705,21 +15741,37 @@
             "format": "date-time",
             "type": "string"
           },
+          "validityDays": {
+            "type": "number",
+            "nullable": true,
+            "description": "Days counted from the first session; null when the expiry date is fixed"
+          },
+          "firstSessionAt": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Session the validity is counted from; null until there is one"
+          },
           "expiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Null until the first session: the validity has not started"
           },
           "originalExpiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "expiresOn": {
             "type": "string",
-            "description": "Last valid day in club time, yyyy-MM-dd"
+            "nullable": true,
+            "description": "Last valid day in club time, yyyy-MM-dd; null until the first session"
           },
           "daysLeft": {
             "type": "number",
-            "description": "Whole days left until expiry (0 on the last day, negative when expired)"
+            "nullable": true,
+            "description": "Whole days left until expiry (0 on the last day, negative when expired); null until the first session"
           },
           "isRenewal": {
             "type": "boolean"
@@ -15758,6 +15810,8 @@
           "price",
           "currency",
           "startsAt",
+          "validityDays",
+          "firstSessionAt",
           "expiresAt",
           "originalExpiresAt",
           "expiresOn",
@@ -16814,16 +16868,16 @@
           "visits": {
             "type": "number"
           },
-          "expiresAt": {
-            "format": "date-time",
-            "type": "string"
+          "validityDays": {
+            "type": "number",
+            "description": "Counted from the first session"
           }
         },
         "required": [
           "membershipId",
           "planName",
           "visits",
-          "expiresAt"
+          "validityDays"
         ]
       },
       "CancelGiftCertificateDto": {
@@ -21483,12 +21537,19 @@
           "visitsTotal": {
             "type": "number"
           },
+          "validityDays": {
+            "type": "number",
+            "nullable": true
+          },
           "expiresAt": {
             "format": "date-time",
-            "type": "string"
+            "type": "string",
+            "nullable": true,
+            "description": "Null until the first session: the validity has not started"
           },
           "expiresOn": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "status": {
             "type": "string"
@@ -21499,6 +21560,7 @@
           "planName",
           "visitsRemaining",
           "visitsTotal",
+          "validityDays",
           "expiresAt",
           "expiresOn",
           "status"

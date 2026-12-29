@@ -210,19 +210,43 @@ describe('Altegio import', () => {
       await upload(report, true, 'soon').expect(400);
     });
 
-    it('counts the expiry date from the sale and asks about older memberships that are still active', async () => {
+    it('counts the expiry date from the first visit and asks about older memberships that are still active', async () => {
       const get = async (q: string, dryRun = true) =>
         (await t.http().post(`/api/admin/imports/altegio-memberships?dryRun=${dryRun}&${q}`).set(f.admin.auth()).set('Accept-Language', 'ru').attach('file', old, 'old.csv').expect(200)).body as Result;
       const old = Buffer.from(
         'Номер;Тип;Текущий остаток по абонементу;Статус;Клиент;Дата продажи;Дата списания\n' +
-          '3001;STANDARD - 28 000;7;Активирован;77045550001;10.12.2026;12.12.2026\n3002;STANDARD - 28 000;2;Активирован;77045550002;26.09.2026;10.10.2026\n',
+          '3001;STANDARD - 28 000;7;Активирован;77045550001;10.12.2026;12.12.2026\n3002;STANDARD - 28 000;2;Активирован;77045550002;26.09.2026;10.10.2026\n' +
+          '3003;STANDARD - 28 000;8;Выпущен;77045550003;01.11.2026;\n3004;STANDARD - 28 000;6;Активирован;77045550004;01.11.2026;20.12.2026\n;;;;;;10.12.2026\n',
       );
-      expect(await get('validDays=35')).toMatchObject({ created: 1, errors: [{ row: 3, message: expect.stringContaining('31.10.2026') }] });
+      expect(await get('validDays=35')).toMatchObject({ created: 3, errors: [{ row: 3, message: expect.stringContaining('14.11.2026') }] });
       const real = await get('validDays=35&validUntil=2027-01-20', false);
-      expect(real).toMatchObject({ created: 2, errors: [] });
-      expect(real.notes.slice(1)).toEqual(['Абонементы со сроком 35 дн. от даты продажи: 1', 'Абонементы, проданные раньше, но ещё действующие в Altegio, со сроком до 20.01.2027: 1']);
-      expect((await client('+77045550001')).memberships[0].expiresAt.toISOString()).toBe('2027-01-14T18:59:59.999Z');
+      expect(real).toMatchObject({ created: 4, errors: [] });
+      expect(real.notes.slice(1)).toEqual(['Абонементы со сроком 35 дн. от первого посещения: 2', 'Абонементы без посещений: 1. Их срок, 35 дн., начнётся с первого занятия в приложении', 'Абонементы, начатые раньше, но ещё действующие в Altegio, со сроком до 20.01.2027: 1']);
+      expect((await client('+77045550001')).memberships[0].expiresAt.toISOString()).toBe('2027-01-16T18:59:59.999Z');
+      // Lines may come in any order: the earliest write-off is the first visit.
+      expect((await client('+77045550004')).memberships[0].expiresAt.toISOString()).toBe('2027-01-14T18:59:59.999Z');
       expect((await client('+77045550002')).memberships[0].expiresAt.toISOString()).toBe('2027-01-20T18:59:59.999Z');
+    });
+
+    it('a membership without visits starts with the first session here, whatever a newer file says', async () => {
+      const m = (await client('+77045550003')).memberships[0];
+      expect(m).toMatchObject({ validityDays: 35, firstSessionAt: null, visitsRemaining: 8 });
+      const shown = async () => (await t.http().get(`/api/admin/memberships/${m.id}`).set(f.admin.auth()).expect(200)).body;
+      expect(await shown()).toMatchObject({ status: 'ACTIVE', expiresOn: null });
+      const again = Buffer.from('Номер;Тип;Текущий остаток по абонементу;Статус;Клиент;Дата продажи;Дата списания\n3003;STANDARD - 28 000;8;Выпущен;77045550003;01.11.2026;\n');
+      const send35 = async (file: Buffer) =>
+        (await t.http().post('/api/admin/imports/altegio-memberships?dryRun=false&validDays=35').set(f.admin.auth()).attach('file', file, 'm.csv').expect(200)).body as Result;
+      expect(await send35(again)).toMatchObject({ created: 0, updated: 0, errors: [] });
+      // An upcoming booking brought from Altegio starts it.
+      const visits = [['Дата', 'Время', 'Клиент', 'Телефон', 'Сотрудник', 'Статус'], ['08.01.2027', '18:30', 'Ерлан', '+77045550003', 'Hourly', 'Ожидание']];
+      expect(await run('altegio-visits', visits)).toMatchObject({ created: 1, errors: [] });
+      expect(await shown()).toMatchObject({ expiresOn: '2027-02-12', visitsRemaining: 7 });
+      expect(await send35(again)).toMatchObject({ created: 0, updated: 0, errors: [] });
+      expect(await shown()).toMatchObject({ expiresOn: '2027-02-12' });
+      // The first visit took place in Altegio after all.
+      const visited = Buffer.from(again.toString().replace('8;Выпущен', '7;Активирован').replace('01.11.2026;\n', '01.11.2026;28.12.2026\n'));
+      expect(await send35(visited)).toMatchObject({ updated: 1, errors: [] });
+      expect(await shown()).toMatchObject({ expiresOn: '2027-02-01', visitsRemaining: 6 });
     });
 
     it('an older membership works until the chosen date and can be extended after it', async () => {

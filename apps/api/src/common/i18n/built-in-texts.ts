@@ -43,7 +43,7 @@ We are not a traditional language school. People come to Talk Club to **speak** 
 - Please arrive a few minutes early so the session can start on time.
 
 ### Memberships
-- Memberships are valid for **35 days** from the purchase date.
+- Memberships are valid for **35 days** from the first session. A booking cancelled in time does not start the period.
 - Visits can be used at your own pace — there is no weekly minimum.
 - Unused visits expire together with the membership.
 
@@ -62,7 +62,7 @@ We are not a traditional language school. People come to Talk Club to **speak** 
 - Приходите на несколько минут раньше, чтобы занятие началось вовремя.
 
 ### Абонементы
-- Абонемент действует **35 дней** со дня покупки.
+- Абонемент действует **35 дней** с первого занятия. Если отменить запись вовремя, отсчёт не начинается.
 - Посещения можно использовать в своём темпе, минимума в неделю нет.
 - Неиспользованные посещения сгорают вместе с абонементом.
 
@@ -81,7 +81,7 @@ We are not a traditional language school. People come to Talk Club to **speak** 
 - Сабақ уақытында басталуы үшін бірнеше минут ерте келіңіз.
 
 ### Абонементтер
-- Абонемент сатып алған күннен бастап **35 күн** жарамды.
+- Абонемент бірінші сабақтан бастап **35 күн** жарамды. Жазылудан уақытында бас тартсаңыз, мерзім басталмайды.
 - Келулерді өз қарқыныңызбен пайдалана аласыз, апталық минимум жоқ.
 - Пайдаланылмаған келулер абонементпен бірге күйіп кетеді.
 
@@ -130,9 +130,9 @@ We are not a traditional language school. People come to Talk Club to **speak** 
     kk: 'Сабақтар Elementary деңгейінен Advanced деңгейіне дейін өтеді. Тіркелген кезде деңгейіңізді таңдаңыз, біз соған сай сабақтарды көрсетеміз.',
   },
   'How long is a membership valid?': { ru: 'Сколько действует абонемент?', kk: 'Абонемент қанша уақыт жарамды?' },
-  'Every membership is valid for 35 days from the purchase date. You can attend at any rhythm — one session one week and three the next — as long as you have visits left.': {
-    ru: 'Любой абонемент действует 35 дней со дня покупки. Ходить можно в любом ритме: одно занятие на этой неделе и три на следующей, пока остаются посещения.',
-    kk: 'Кез келген абонемент сатып алған күннен бастап 35 күн жарамды. Келулер қалғанша кез келген ырғақпен қатыса аласыз: бір аптада бір сабақ, келесісінде үшеу.',
+  'Every membership is valid for 35 days from your first session. A booking cancelled in time does not start the period. You can attend at any rhythm — one session one week and three the next — as long as you have visits left.': {
+    ru: 'Любой абонемент действует 35 дней с первого занятия. Если отменить запись вовремя, отсчёт не начинается. Ходить можно в любом ритме: одно занятие на этой неделе и три на следующей, пока остаются посещения.',
+    kk: 'Кез келген абонемент бірінші сабақтан бастап 35 күн жарамды. Жазылудан уақытында бас тартсаңыз, мерзім басталмайды. Келулер қалғанша кез келген ырғақпен қатыса аласыз: бір аптада бір сабақ, келесісінде үшеу.',
   },
   'What happens if I cancel?': { ru: 'Что будет, если я отменю запись?', kk: 'Жазылудан бас тартсам не болады?' },
   'Cancel before 20:00 on the day before the session and the visit returns to your membership. After that, and if you do not come, the visit is used.': {

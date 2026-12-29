@@ -18,6 +18,7 @@ import { dayLabel, fmt } from '@/lib/format';
 import { keys, useMyMembership, useMyPayments } from '@/lib/queries';
 import { messagesFor, Rich, useT } from '@/lib/i18n';
 import { commonMessages } from '@/lib/i18n/messages/common';
+import { membershipMessages } from '@/lib/i18n/messages/membership';
 import { sessionMessages } from '@/lib/i18n/messages/sessions';
 
 const bold = { b: (c: ReactNode) => <span className="font-semibold text-ink">{c}</span> };
@@ -156,6 +157,7 @@ function Confirmation({ booking }: { booking: Booking }) {
   const membership = useMembershipFor(booking);
   const c = booking.cancellation;
   const t = useT(sessionMessages);
+  const tm = useT(membershipMessages);
   return (
     <div className="space-y-5 pt-8">
       <div className="text-center">
@@ -177,7 +179,9 @@ function Confirmation({ booking }: { booking: Booking }) {
           <div className="flex items-center gap-3 rounded-2xl bg-brand-50 p-4 text-sm text-brand-900">
             <Ticket className="h-5 w-5 shrink-0" />
             <p>
-              <span className="font-semibold">{membership.planName}</span>: {t.visitsLeftUntil(membership.visitsRemaining, fmt.dayMonth(membership.expiresAt))}
+              <span className="font-semibold">{membership.planName}</span>: {membership.expiresAt
+                ? t.visitsLeftUntil(membership.visitsRemaining, fmt.dayMonth(membership.expiresAt))
+                : `${membership.visitsRemaining} · ${tm.fromFirstSession(membership.validityDays ?? 0)}`}
             </p>
           </div>
         )
@@ -213,6 +217,7 @@ function Confirmation({ booking }: { booking: Booking }) {
 function Details({ booking }: { booking: Booking }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const t = useT(sessionMessages);
+  const tm = useT(membershipMessages);
   const membership = useMembershipFor(booking);
   const s = booking.session;
   const upcoming = booking.status === 'BOOKED' && new Date(s.endsAt).getTime() > Date.now();
@@ -251,7 +256,7 @@ function Details({ booking }: { booking: Booking }) {
                   },
                 ]
               : []),
-            ...(membership && upcoming ? [{ label: t.visitsLeft, value: t.visitsLeftValue(membership.visitsRemaining, fmt.dayMonth(membership.expiresAt)) }] : []),
+            ...(membership && upcoming ? [{ label: t.visitsLeft, value: membership.expiresAt ? t.visitsLeftValue(membership.visitsRemaining, fmt.dayMonth(membership.expiresAt)) : membership.visitsRemaining }] : []),
           ]}
         />
         {booking.cancelReason && <p className="mt-3 text-sm text-muted">{t.reason(booking.cancelReason)}</p>}

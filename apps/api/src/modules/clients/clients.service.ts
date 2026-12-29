@@ -6,12 +6,13 @@ import { DomainError, notFound } from '../../common/errors/domain-error';
 import { fullName } from '../../common/utils/names';
 import { normalizePhone } from '../../common/utils/phone';
 import { localDate } from '../../common/utils/time';
+import { hasStarted } from '../../domain/membership-rules';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthContextService } from '../auth/auth-context.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { PipelineService, STAGE_LABELS } from '../crm/pipeline.service';
-import { MembershipsService } from '../memberships/memberships.service';
+import { byExpiry, MembershipsService } from '../memberships/memberships.service';
 import { SegmentsService } from '../segments/segments.service';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -140,8 +141,9 @@ export class ClientsService {
                 planName: m.planName,
                 visitsRemaining: m.visitsRemaining,
                 visitsTotal: m.visitsTotal,
-                expiresAt: m.expiresAt,
-                expiresOn: localDate(m.expiresAt, tz),
+                validityDays: m.validityDays,
+                expiresAt: hasStarted(m) ? m.expiresAt : null,
+                expiresOn: hasStarted(m) ? localDate(m.expiresAt, tz) : null,
                 status: m.visitsRemaining > 0 ? 'ACTIVE' : 'USED_UP',
               }
             : null,
@@ -228,7 +230,7 @@ export class ClientsService {
     const membershipDtos = await this.memberships.toDtos(memberships);
     const current = membershipDtos
       .filter((m) => m.status === 'ACTIVE' || m.status === 'USED_UP')
-      .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())[0] ?? null;
+      .sort(byExpiry)[0] ?? null;
     const sessionTitle = (s: { title: string | null; groupType: { name: string } | null }) => s.title ?? s.groupType?.name ?? 'Speaking Club';
     return {
       profile: toProfileDto(c),

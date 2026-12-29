@@ -56,9 +56,9 @@ function Detail() {
       <Card>
         <KeyValue
           items={[
-            { label: m.started, value: fmt.date(data.startsAt) },
-            { label: m.validUntil, value: fmt.date(data.expiresAt) },
-            ...(data.originalExpiresAt !== data.expiresAt ? [{ label: m.originallyUntil, value: fmt.date(data.originalExpiresAt) }] : []),
+            { label: m.started, value: data.firstSessionAt || data.expiresAt ? fmt.date(data.firstSessionAt ?? data.startsAt) : m.notStartedYet },
+            { label: data.expiresAt ? m.validUntil : m.validity, value: data.expiresAt ? fmt.date(data.expiresAt) : m.fromFirstSession(data.validityDays ?? 0) },
+            ...(data.originalExpiresAt && data.originalExpiresAt !== data.expiresAt ? [{ label: m.originallyUntil, value: fmt.date(data.originalExpiresAt) }] : []),
             { label: m.visits, value: m.visitsValue(data.visitsUsed, data.visitsRemaining) },
             { label: m.price, value: fmt.money(data.price) },
           ]}

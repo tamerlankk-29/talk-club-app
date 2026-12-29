@@ -449,8 +449,8 @@ async function seed(app: INestApplicationContext): Promise<void> {
       continue;
     }
     let daysAgo = Math.max(1, c.def.registerDaysAgo - 1 - Math.floor(rand() * 2));
-    if (key === 'diana') daysAgo = 33; // expires in 2 days
-    if (key === 'maria') daysAgo = 45; // expired 10 days ago
+    if (key === 'diana') daysAgo = 33;
+    if (key === 'maria') daysAgo = 45;
     if (key === 'saule') daysAgo = 34;
     await buy(c.id, code, realNow.minus({ days: daysAgo }).set({ hour: 12, minute: Math.floor(rand() * 50) }), pickOne(['KASPI', 'KASPI', 'CASH', 'ONLINE']));
   }
@@ -741,6 +741,11 @@ async function seed(app: INestApplicationContext): Promise<void> {
   // ─── Finish: run scheduled automations and lifecycle updates "now" ───
   clock.set(null);
   checkpoints.push({ real: new Date(), sim: new Date() });
+  // One membership that has run out and two that are about to, whatever the replay booked.
+  for (const [key, days] of [['maria', -10], ['saule', 1], ['diana', 2]] as const) {
+    const first = await prisma.membership.findFirst({ where: { clientId: clients[key].id }, orderBy: { createdAt: 'asc' } });
+    if (first && first.startsAt < realNow.plus({ days: days - 1 }).toJSDate()) await memberships.setExpiry(first.id, realNow.plus({ days }).toFormat('yyyy-MM-dd'), 'Demo data', admin);
+  }
   await memberships.expireDue();
   await segments.ensureSystemSegments();
   await automations.scanScheduled();

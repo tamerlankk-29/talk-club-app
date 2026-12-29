@@ -34,10 +34,11 @@ import type { S } from '@/lib/api/types';
 import { adminKeys, useAdminTags, useUrlState } from '@/lib/admin-queries';
 import { useCan } from '@/lib/auth';
 import { fmt } from '@/lib/format';
-import { CATEGORY_LABELS, FORMAT_LABELS, TIME_OF_DAY_LABELS, WEEKDAYS_SHORT } from '@/lib/utils';
+import { CATEGORY_LABELS, FORMAT_LABELS, TIME_OF_DAY_LABELS, WEEKDAYS_SHORT, membershipBadge } from '@/lib/utils';
 import { messagesFor, useT } from '@/lib/i18n';
 import { crmMessages } from '@/lib/i18n/messages/admin/crm';
 import { clientsMessages } from '@/lib/i18n/messages/admin/clients';
+import { membershipMessages } from '@/lib/i18n/messages/membership';
 
 type ClientDetail = S<'ClientDetailDto'>;
 
@@ -110,6 +111,7 @@ function ClientView() {
 
 function ClientHeader({ client: c }: { client: ClientDetail }) {
   const tr = useT(clientsMessages);
+  const tm = useT(membershipMessages);
   const canManage = useCan('clients.manage');
   const canPay = useCan('payments.manage');
   const [editing, setEditing] = useState(false);
@@ -168,7 +170,7 @@ function ClientHeader({ client: c }: { client: ClientDetail }) {
               <p className="font-semibold text-brand-900">
                 {m.planName} · {m.visitsRemaining}/{m.visitsCredited} visits
               </p>
-              <p className="text-xs text-brand-900/70">{tr.untilDate(fmt.date(m.expiresAt))}</p>
+              <p className="text-xs text-brand-900/70">{m.expiresAt ? tr.untilDate(fmt.date(m.expiresAt)) : tm.fromFirstSession(m.validityDays ?? 0)}</p>
             </>
           ) : (
             <p className="font-semibold text-brand-900">{tr.noActiveMembership}</p>
@@ -381,6 +383,7 @@ function BookingRows({ rows }: { rows: Array<{ id: string; sessionId: string; st
 
 function MembershipsTab({ client: c }: { client: ClientDetail }) {
   const tr = useT(clientsMessages);
+  const tm = useT(membershipMessages);
   const canManage = useCan('memberships.manage');
   const [granting, setGranting] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -404,7 +407,7 @@ function MembershipsTab({ client: c }: { client: ClientDetail }) {
                   {m.planName} {m.isRenewal && <span className="text-xs font-medium text-muted">{tr.renewal}</span>}
                 </p>
                 <p className="text-muted">
-                  {fmt.date(m.startsAt)} – {fmt.date(m.expiresAt)}
+                  {m.expiresAt ? `${fmt.date(m.firstSessionAt ?? m.startsAt)} – ${fmt.date(m.expiresAt)}` : tm.fromFirstSession(m.validityDays ?? 0)}
                 </p>
               </div>
               <div className="text-right">
@@ -413,7 +416,7 @@ function MembershipsTab({ client: c }: { client: ClientDetail }) {
                 </p>
                 <p className="text-xs text-muted">{fmt.money(m.price)}</p>
               </div>
-              <StatusBadge status={m.status} />
+              <StatusBadge status={membershipBadge(m)} />
             </button>
           ))}
         </Card>
