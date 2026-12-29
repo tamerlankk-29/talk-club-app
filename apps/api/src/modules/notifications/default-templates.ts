@@ -94,6 +94,17 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     channels: ['IN_APP', 'PUSH', 'TELEGRAM', 'SMS'],
   },
   {
+    key: 'session.cancellation_open',
+    name: 'Cancellation opened (weather, traffic)',
+    description: 'Sent to booked clients when the club lets them cancel shortly before a session.',
+    category: 'TRANSACTIONAL',
+    title: 'Are you coming to your session?',
+    body: '{{reasonNote}} {{sessionTitle}}, {{dateTime}}: you can cancel for free until {{cancelUntil}}. {{confirmNote}}',
+    buttonLabel: 'Coming or cancelling',
+    buttonUrl: '/bookings/{{bookingId}}',
+    channels: ['IN_APP', 'PUSH', 'TELEGRAM', 'SMS'],
+  },
+  {
     key: 'session.changed',
     name: 'Session changed',
     description: 'Sent to booked clients when the time, teacher or room changes.',

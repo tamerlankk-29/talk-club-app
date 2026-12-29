@@ -53,4 +53,11 @@ describe('cancellation policy', () => {
     const a = assessCancellation({ sessionStartsAt: at('2026-10-07 18:30'), bookedAt: at('2026-10-01 10:00'), now: at('2026-10-05 10:00'), policy, tz: TZ, visitDeducted: false });
     expect(a).toMatchObject({ isLate: false, visitReturned: false });
   });
+
+  it('moves the deadline closer to the start when staff opened cancellation, never further away', () => {
+    const start = at('2026-10-07 18:30');
+    expect(cancellationDeadline(start, policy, TZ, 60).toISOString()).toBe(at('2026-10-07 17:30').toISOString());
+    expect(cancellationDeadline(start, policy, TZ, 0).toISOString()).toBe(start.toISOString());
+    expect(cancellationDeadline(start, { ...policy, mode: 'HOURS_BEFORE', hoursBefore: 1 }, TZ, 120).toISOString()).toBe(at('2026-10-07 17:30').toISOString());
+  });
 });

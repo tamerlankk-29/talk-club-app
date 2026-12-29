@@ -12,17 +12,19 @@ import {
   BookingCreatedEvent,
   Events,
   SeatReleasedEvent,
+  SessionCancellationOpenedEvent,
   SessionCancelledEvent,
   SessionFullEvent,
   TrialScheduledEvent,
 } from '../../common/events/events';
 import { localizeError } from '../../common/i18n/error-messages';
+import { localized } from '../../common/i18n/localized';
 import { requestLocale } from '../../common/request-context';
 import { fullName } from '../../common/utils/names';
 import { formatSessionTime } from '../../common/utils/time';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { BookingOverrides, evaluateBooking } from '../../domain/booking-policy';
-import { assessCancellation } from '../../domain/cancellation-policy';
+import { assessCancellation, cancellationOpenUntil } from '../../domain/cancellation-policy';
 import { confirmationState } from '../../domain/confirmation-policy';
 import { levelPositions, levelRangeLabel } from '../../domain/level-policy';
 import { MembershipCandidate } from '../../domain/membership-rules';
@@ -35,7 +37,7 @@ import { PaymentsService } from '../payments/payments.service';
 import { SessionListQueryDto } from '../sessions/dto/session.dto';
 import { SessionReadService, SessionRow, SessionViewContext } from '../sessions/session-read.service';
 import { SettingsService } from '../settings/settings.service';
-import { BOOKING_TEXTS } from './booking-texts';
+import { BOOKING_TEXTS, CANCELLATION_OPEN_REASONS } from './booking-texts';
 import { bookingInclude, BookingRow, toBookingDto } from './booking.mapper';
 import {
   AddParticipantDto,
@@ -55,6 +57,8 @@ import {
   MyAttendanceDto,
   MyBookingsDto,
   MyBookingsQueryDto,
+  OpenCancellationDto,
+  OpenCancellationResultDto,
   ParticipantClientDto,
   ParticipantDto,
   SessionCancellationResultDto,
@@ -313,6 +317,7 @@ export class BookingsService {
       policy,
       tz: row.location.timezone,
       visitDeducted: true,
+      openMinutes: row.cancelOpenMinutes,
     });
     const locale = requestLocale();
     const levelWarning = result.levelWarning
@@ -481,7 +486,7 @@ export class BookingsService {
 
     const confirmation = await this.settings.get('confirmation');
     // Booked by the client after confirmation opened: they have just said they are coming.
-    const confirmed = input.source === 'CLIENT' && confirmationState(session.startsAt, confirmation, now).isOpen;
+    const confirmed = input.source === 'CLIENT' && confirmationState(session.startsAt, confirmation, now, session.cancelOpenMinutes).isOpen;
 
     const booking = await tx.booking.create({
       data: {
@@ -649,6 +654,7 @@ export class BookingsService {
       policy,
       tz: booking.session.location.timezone,
       visitDeducted: booking.visitDeducted,
+      openMinutes: booking.session.cancelOpenMinutes,
     });
     const cancellable = booking.status === 'BOOKED' && !a.sessionStarted && booking.session.status === 'SCHEDULED';
     const locale = requestLocale();
@@ -752,6 +758,7 @@ export class BookingsService {
       policy,
       tz: booking.session.location.timezone,
       visitDeducted: booking.visitDeducted,
+      openMinutes: booking.session.cancelOpenMinutes,
     });
     if (opts.source === 'CLIENT') {
       if (a.sessionStarted || booking.session.status !== 'SCHEDULED') throw new DomainError('BOOKING_NOT_CANCELLABLE');
@@ -848,7 +855,7 @@ export class BookingsService {
     if (!booking) throw notFound('Booking');
     if (booking.confirmedAt && booking.status === 'BOOKED') return this.bookingDto(bookingId);
     const now = this.clock.now();
-    const { isOpen } = confirmationState(booking.session.startsAt, await this.settings.get('confirmation'), now);
+    const { isOpen } = confirmationState(booking.session.startsAt, await this.settings.get('confirmation'), now, booking.session.cancelOpenMinutes);
     if (!isOpen || booking.session.status !== 'SCHEDULED') throw new DomainError('BOOKING_CONFIRMATION_NOT_AVAILABLE');
     await this.saveConfirmation(bookingId, { confirmedAt: now, confirmedById: user.id, confirmationSource: 'CLIENT' });
     return this.bookingDto(bookingId);
@@ -1011,6 +1018,81 @@ export class BookingsService {
       visitsReturned: result.visitsReturned,
       waitlistCancelled: result.waitlistCancelled,
     };
+  }
+
+  /**
+   * Snowfall, traffic: clients may cancel for free until shortly before the start, after
+   * the usual deadline too. They are asked again whether they are coming.
+   */
+  async openCancellation(dto: OpenCancellationDto, actor: AuthUser): Promise<OpenCancellationResultDto> {
+    const minutes = dto.minutesBefore ?? 60;
+    const notify = dto.notifyClients !== false;
+    const ownWords = dto.reason?.trim();
+    const reason = ownWords ? localized(() => ownWords) : dto.cause ? CANCELLATION_OPEN_REASONS[dto.cause] : null;
+    const askAgain = notify && (await this.settings.get('confirmation')).enabled;
+    const result: OpenCancellationResultDto = { opened: [], skipped: [], clientsNotified: 0 };
+
+    for (const sessionId of new Set(dto.sessionIds)) {
+      const bookingIds = await this.prisma.transaction(async (tx) => {
+        await lockRows(tx, 'sessions', [sessionId]);
+        const session = await tx.session.findUnique({ where: { id: sessionId } });
+        if (session?.status !== 'SCHEDULED' || this.clock.now() >= cancellationOpenUntil(session.startsAt, minutes)!) return null;
+        await tx.session.update({ where: { id: sessionId }, data: { cancelOpenMinutes: minutes } });
+        if (askAgain && session.cancelOpenMinutes === null) {
+          // "I'm coming" was said before the snowfall. Answers given since the first opening are kept.
+          await tx.booking.updateMany({
+            where: { sessionId, status: 'BOOKED', confirmedAt: { not: null } },
+            data: { confirmedAt: null, confirmedById: null, confirmationSource: null },
+          });
+        }
+        await this.audit.log(
+          {
+            actor,
+            action: 'session.cancellation_open',
+            entityType: 'Session',
+            entityId: sessionId,
+            oldValue: { cancelOpenMinutes: session.cancelOpenMinutes },
+            newValue: { cancelOpenMinutes: minutes, notifyClients: notify },
+            reason: reason?.en,
+          },
+          tx,
+        );
+        const bookings = await tx.booking.findMany({ where: { sessionId, status: 'BOOKED' }, select: { id: true } });
+        return bookings.map((b) => b.id);
+      });
+      if (!bookingIds) {
+        result.skipped.push(sessionId);
+        continue;
+      }
+      result.opened.push(sessionId);
+      if (!notify) continue;
+      result.clientsNotified += bookingIds.length;
+      await this.events.publish<SessionCancellationOpenedEvent>(Events.SessionCancellationOpened, {
+        sessionId,
+        bookingIds,
+        reason,
+        actor: { userId: actor.id, source: 'ADMIN' },
+      });
+    }
+    if (!result.opened.length) throw new DomainError('SESSION_CANCELLATION_TOO_LATE');
+    return result;
+  }
+
+  async closeCancellation(sessionId: string, actor: AuthUser): Promise<AdminSessionDetailDto> {
+    const before = await this.prisma.session.findUnique({ where: { id: sessionId } });
+    if (!before) throw notFound('Session');
+    if (before.cancelOpenMinutes !== null) {
+      await this.prisma.session.update({ where: { id: sessionId }, data: { cancelOpenMinutes: null } });
+      await this.audit.log({
+        actor,
+        action: 'session.cancellation_close',
+        entityType: 'Session',
+        entityId: sessionId,
+        oldValue: { cancelOpenMinutes: before.cancelOpenMinutes },
+        newValue: { cancelOpenMinutes: null },
+      });
+    }
+    return this.adminSessionDetail(sessionId);
   }
 
   async adminSessionDetail(sessionId: string): Promise<AdminSessionDetailDto> {

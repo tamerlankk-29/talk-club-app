@@ -1601,6 +1601,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/sessions/open-cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let clients cancel for free until shortly before the start (snowfall, traffic) and ask them if they are coming */
+        post: operations["AdminBookings_openCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/sessions/{id}/close-cancellation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Back to the usual cancellation deadline (clients are not notified) */
+        post: operations["AdminBookings_closeCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/sessions/{id}/participants": {
         parameters: {
             query?: never;
@@ -4801,9 +4835,14 @@ export interface components {
             trialsAllowed: boolean;
             /**
              * Format: date-time
-             * @description Last moment for free cancellation under the current policy
+             * @description Last moment for free cancellation: the usual deadline, or later when staff opened cancellation
              */
             cancellationDeadline: string;
+            /**
+             * Format: date-time
+             * @description Staff opened free cancellation for this session until this moment; null otherwise
+             */
+            cancellationOpenUntil: string | null;
             templateId: string | null;
         };
         CreateSessionDto: {
@@ -5069,9 +5108,14 @@ export interface components {
             trialsAllowed: boolean;
             /**
              * Format: date-time
-             * @description Last moment for free cancellation under the current policy
+             * @description Last moment for free cancellation: the usual deadline, or later when staff opened cancellation
              */
             cancellationDeadline: string;
+            /**
+             * Format: date-time
+             * @description Staff opened free cancellation for this session until this moment; null otherwise
+             */
+            cancellationOpenUntil: string | null;
             templateId: string | null;
         };
         BookSessionDto: {
@@ -5126,9 +5170,14 @@ export interface components {
             trialsAllowed: boolean;
             /**
              * Format: date-time
-             * @description Last moment for free cancellation under the current policy
+             * @description Last moment for free cancellation: the usual deadline, or later when staff opened cancellation
              */
             cancellationDeadline: string;
+            /**
+             * Format: date-time
+             * @description Staff opened free cancellation for this session until this moment; null otherwise
+             */
+            cancellationOpenUntil: string | null;
             templateId: string | null;
         };
         /** @enum {string} */
@@ -5327,6 +5376,30 @@ export interface components {
             cancelledBookings: number;
             visitsReturned: number;
             waitlistCancelled: number;
+        };
+        /**
+         * @description A ready-made reason, shown to each client in their language
+         * @enum {string}
+         */
+        CancellationOpenCause: "SNOW" | "RAIN" | "TRAFFIC";
+        OpenCancellationDto: {
+            /** @description A ready-made reason, shown to each client in their language */
+            cause?: components["schemas"]["CancellationOpenCause"];
+            /** @description One session, or several, e.g. every session of a snowy day */
+            sessionIds: string[];
+            /** @description Clients can cancel for free until this many minutes before the start (default 60; 0 = until the start) */
+            minutesBefore?: number;
+            /** @description Own words instead of a ready-made reason; shown as written */
+            reason?: string;
+            /** @description Ask booked clients whether they are coming (default true) */
+            notifyClients?: boolean;
+        };
+        OpenCancellationResultDto: {
+            /** @description Sessions where clients can now cancel */
+            opened: string[];
+            /** @description Sessions left as they were: cancelled, or already too close to the start */
+            skipped: string[];
+            clientsNotified: number;
         };
         AddParticipantDto: {
             kind?: components["schemas"]["BookingKind"];
@@ -6787,9 +6860,14 @@ export interface components {
             trialsAllowed: boolean;
             /**
              * Format: date-time
-             * @description Last moment for free cancellation under the current policy
+             * @description Last moment for free cancellation: the usual deadline, or later when staff opened cancellation
              */
             cancellationDeadline: string;
+            /**
+             * Format: date-time
+             * @description Staff opened free cancellation for this session until this moment; null otherwise
+             */
+            cancellationOpenUntil: string | null;
             templateId: string | null;
             /** @description Participants whose attendance is not marked yet */
             unmarked: number;
@@ -11274,6 +11352,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionCancellationResultDto"];
+                };
+            };
+            /** @description UNAUTHENTICATED — missing or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORBIDDEN — requires permission(s): schedule.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminBookings_openCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenCancellationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenCancellationResultDto"];
+                };
+            };
+            /** @description UNAUTHENTICATED — missing or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORBIDDEN — requires permission(s): schedule.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminBookings_closeCancellation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSessionDetailDto"];
                 };
             };
             /** @description UNAUTHENTICATED — missing or expired access token */

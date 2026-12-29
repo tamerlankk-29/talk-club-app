@@ -196,7 +196,7 @@ export class AdminNotificationsController {
       visitsRemaining: 4, visitsNote: 'Visits left: 4.', confirmNote: 'Are you coming? Please confirm in the app.', planName: 'STANDARD', visits: 8, expiryDate: '24 October 2026', validity: 'valid for 35 days from your first session',
       days: 3, daysText: 'in 3 days', amount: '28,000', description: 'STANDARD — 8 visits', expiresTime: '19:30',
       bookingId: 'sample', sessionId: 'sample', paymentId: 'sample', visitNote: 'Your visit was returned to your membership.',
-      roomNote: ', Office 314', comment: 'Great participation today!', instructions: '', phone: '+7 701 000 00 00',
+      roomNote: ', Office 314', comment: 'Great participation today!', reasonNote: 'Heavy snowfall in the city.', cancelUntil: '17:30', instructions: '', phone: '+7 701 000 00 00',
     };
     await this.notifications.notifyUser(user.id, { templateKey: key, vars: sample, category: 'TRANSACTIONAL', channels: ['IN_APP', 'PUSH'] });
     return { ok: true };

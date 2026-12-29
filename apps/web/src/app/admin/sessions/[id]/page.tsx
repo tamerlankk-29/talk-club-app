@@ -1,13 +1,14 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Ban, CalendarClock, CheckCheck, CircleCheck, CircleX, Copy, MapPin, MessageSquareQuote, MoreHorizontal, Pencil, Trash2, UserPlus, Users, Video } from 'lucide-react';
+import { ArrowLeftRight, Ban, CalendarClock, CheckCheck, CircleCheck, CircleX, CloudSnow, Copy, MapPin, MessageSquareQuote, MoreHorizontal, Pencil, Trash2, UserPlus, Users, Video } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { ClientPicker, type PickedClient } from '@/components/admin/client-picker';
 import { FeedbackDialog } from '@/components/admin/feedback-dialog';
+import { OpenCancellationDialog } from '@/components/admin/open-cancellation-dialog';
 import { SessionFormDrawer } from '@/components/admin/session-form';
 import { Button } from '@/components/ui/button';
 import { Avatar, Badge, EmptyState, ErrorState, InlineAlert, Skeleton, StatusBadge } from '@/components/ui/feedback';
@@ -64,6 +65,7 @@ function SessionView({ detail }: { detail: Detail }) {
   const [adding, setAdding] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [opening, setOpening] = useState(false);
   const started = new Date(s.startsAt).getTime() <= Date.now();
   const cancelled = s.status === 'CANCELLED';
   const active = detail.participants.filter((p) => p.status !== 'CANCELLED' && p.status !== 'LATE_CANCELLED');
@@ -83,6 +85,17 @@ function SessionView({ detail }: { detail: Detail }) {
     },
     onError: toastError,
   });
+
+  const closeCancellation = useMutation({
+    mutationFn: () => call(api.POST('/api/admin/sessions/{id}/close-cancellation', { params: { path: { id: s.id } } })),
+    onSuccess: async () => {
+      await invalidate();
+      toast.success(tr.cancellationClosed);
+    },
+    onError: toastError,
+  });
+  const openUntil = s.cancellationOpenUntil;
+  const openNow = !!openUntil && new Date(openUntil).getTime() > Date.now();
 
   const sessionForEdit: S<'SessionAdminDto'> = { ...s, isDetached: detail.isDetached, cancelReason: detail.cancelReason, onlineUrl: detail.onlineUrl, attendanceFinalizedAt: detail.attendanceFinalizedAt, warnings: [] };
 
@@ -109,6 +122,11 @@ function SessionView({ detail }: { detail: Detail }) {
               <Button variant="outline" size="sm" leftIcon={<Copy className="h-4 w-4" />} onClick={() => setDuplicating(true)}>
                 {tr.repeat}
               </Button>
+              {!started && !openNow && (
+                <Button variant="outline" size="sm" leftIcon={<CloudSnow className="h-4 w-4" />} onClick={() => setOpening(true)}>
+                  {tr.openCancellation}
+                </Button>
+              )}
               {!started && (
                 <Button variant="ghost" size="sm" className="text-danger-700" leftIcon={<Ban className="h-4 w-4" />} onClick={() => setCancelling(true)}>
                   {tr.cancelSession2}
@@ -128,6 +146,18 @@ function SessionView({ detail }: { detail: Detail }) {
           <Info icon={<Users className="h-4 w-4" />} label={tr.seats} value={`${tr.bookedOf(s.booked, s.capacity)} · ${s.levelLabel}`} />
         </div>
         {cancelled && detail.cancelReason && <InlineAlert tone="warning" title={tr.cancelled}>{detail.cancelReason}</InlineAlert>}
+        {openUntil && !cancelled && !started && (
+          <InlineAlert tone="brand" icon={<CloudSnow className="h-5 w-5" />}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{(openNow ? tr.cancellationOpenUntil : tr.cancellationWasOpen)(fmt.time(openUntil))}</span>
+              {canSchedule && openNow && (
+                <Button variant="outline" size="sm" loading={closeCancellation.isPending} onClick={() => closeCancellation.mutate()}>
+                  {tr.closeCancellation}
+                </Button>
+              )}
+            </div>
+          </InlineAlert>
+        )}
         {s.bookingClosed && !cancelled && <InlineAlert tone="info">{tr.onlineBookingClosedSession}</InlineAlert>}
       </Card>
 
@@ -194,6 +224,7 @@ function SessionView({ detail }: { detail: Detail }) {
       <SessionFormDrawer open={editing} onOpenChange={setEditing} session={sessionForEdit} onSaved={() => void invalidate()} />
       <AddParticipantDialog open={adding} onOpenChange={setAdding} sessionId={s.id} full={s.available <= 0} />
       <DuplicateDialog open={duplicating} onOpenChange={setDuplicating} sessionId={s.id} startTime={s.startTime} weekday={s.weekday} />
+      {opening && <OpenCancellationDialog open onOpenChange={setOpening} sessionId={s.id} />}
       <CancelSessionDialog open={cancelling} onOpenChange={setCancelling} sessionId={s.id} booked={active.length} waitlist={detail.waitlist.length} />
     </div>
   );

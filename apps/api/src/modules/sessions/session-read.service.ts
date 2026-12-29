@@ -4,7 +4,7 @@ import { ClockService } from '../../common/clock/clock.service';
 import { requestLocale } from '../../common/request-context';
 import { fullName } from '../../common/utils/names';
 import { localClock, localDate, localToUtc, localWeekday, zoned } from '../../common/utils/time';
-import { cancellationDeadline, CancellationPolicy } from '../../domain/cancellation-policy';
+import { cancellationDeadline, cancellationOpenUntil, CancellationPolicy } from '../../domain/cancellation-policy';
 import { levelRangeLabel } from '../../domain/level-policy';
 import { computeSessionStatus, seatsAvailable } from '../../domain/session-status';
 import { Db, PrismaService } from '../../prisma/prisma.service';
@@ -142,7 +142,8 @@ export class SessionReadService {
       levelMax: row.levelMax,
       levelLabel: levelRangeLabel(row.levelMin, row.levelMax, requestLocale()),
       trialsAllowed: row.trialsAllowed,
-      cancellationDeadline: cancellationDeadline(row.startsAt, ctx.policy, tz),
+      cancellationDeadline: cancellationDeadline(row.startsAt, ctx.policy, tz, row.cancelOpenMinutes),
+      cancellationOpenUntil: cancellationOpenUntil(row.startsAt, row.cancelOpenMinutes),
       templateId: row.templateId,
     };
   }

@@ -5,6 +5,7 @@ import { fullName } from '../../common/utils/names';
 import { formatPhone } from '../../common/utils/phone';
 import { TemplateVars } from '../../common/utils/template';
 import { daysBetweenLocal, formatClock, formatLocalDate, formatSessionTime, zoned } from '../../common/utils/time';
+import { cancellationOpenUntil } from '../../domain/cancellation-policy';
 import { confirmationState } from '../../domain/confirmation-policy';
 import { levelRangeLabel } from '../../domain/level-policy';
 import { hasStarted } from '../../domain/membership-rules';
@@ -61,9 +62,11 @@ export class NotificationVarsService {
     });
     if (!s) return { tz: 'Asia/Almaty' };
     const tz = s.location.timezone;
+    const cancelUntil = cancellationOpenUntil(s.startsAt, s.cancelOpenMinutes);
     return {
       tz,
       sessionId: s.id,
+      cancelUntil: cancelUntil ? formatClock(cancelUntil, tz) : '',
       sessionTitle: s.title ?? s.groupType?.name ?? 'Speaking Club',
       teacherName: s.teacher ? fullName(s.teacher.firstName, s.teacher.lastName) : 'Talk Club',
       dateTime: localized((l) => formatSessionTime(s.startsAt, tz, l)),
@@ -83,7 +86,7 @@ export class NotificationVarsService {
       where: { id: bookingId },
       include: {
         client: true,
-        session: { select: { startsAt: true } },
+        session: { select: { startsAt: true, cancelOpenMinutes: true } },
         membership: { select: { planName: true, visitsRemaining: true } },
         trial: { select: { price: true } },
       },
@@ -91,7 +94,7 @@ export class NotificationVarsService {
     if (!b) return null;
     const session = await this.session(b.sessionId);
     const askToConfirm =
-      b.status === 'BOOKED' && !b.confirmedAt && confirmationState(b.session.startsAt, await this.settings.get('confirmation'), this.clock.now()).isOpen;
+      b.status === 'BOOKED' && !b.confirmedAt && confirmationState(b.session.startsAt, await this.settings.get('confirmation'), this.clock.now(), b.session.cancelOpenMinutes).isOpen;
     return {
       ...session,
       clientId: b.clientId,

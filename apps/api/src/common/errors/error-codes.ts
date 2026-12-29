@@ -84,6 +84,7 @@ export const ERROR_CATALOG = {
   SESSION_TEACHER_CONFLICT: { status: 409, message: 'The teacher already has another session at this time.' },
   SESSION_CAPACITY_BELOW_BOOKED: { status: 409, message: 'Capacity cannot be lower than the number of booked clients.' },
   SESSION_ALREADY_CANCELLED: { status: 409, message: 'This session is already cancelled.' },
+  SESSION_CANCELLATION_TOO_LATE: { status: 409, message: 'It is too late to open cancellation: choose a time closer to the start.' },
   SESSION_IN_PAST: { status: 409, message: 'This session has already finished.' },
 
   // Memberships
