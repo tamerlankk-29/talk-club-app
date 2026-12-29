@@ -68,7 +68,7 @@ describe('Club operations', () => {
         .send({ clientId: c.clientId, productType: 'MEMBERSHIP', planId: f.baseline.plans.INTENSIVE, methodCode: 'KASPI' })
         .expect(201);
       expect(request.body.status).toBe('PENDING');
-      expect(request.body.amount).toBe(36_000);
+      expect(request.body.amount).toBe(39_000);
 
       const confirmed = await t.http().post(`/api/admin/payments/${request.body.id}/confirm`).set(f.admin.auth()).send({ reference: 'KSP-445566' }).expect(200);
       expect(confirmed.body.status).toBe('PAID');

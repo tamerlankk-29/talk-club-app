@@ -36,10 +36,10 @@ the end-to-end scenarios are covered by integration tests (see [TESTING.md](TEST
 
 | Plan | Visits | Price | Validity |
 | --- | --- | --- | --- |
-| LITE | 4 | 15,000 ₸ | 35 days |
-| STANDARD | 8 | 26,000 ₸ | 35 days |
-| INTENSIVE | 12 | 36,000 ₸ | 35 days |
-| UNLIMITED | 20 | 50,000 ₸ | 35 days |
+| LITE | 4 | 16,000 ₸ | 35 days |
+| STANDARD | 8 | 28,000 ₸ | 35 days |
+| INTENSIVE | 12 | 39,000 ₸ | 35 days |
+| UNLIMITED | 20 | 55,000 ₸ | 35 days |
 
 Plans, prices and validity are editable (Admin → Memberships → Plans); changes apply to new purchases only.
 

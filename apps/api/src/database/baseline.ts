@@ -107,10 +107,10 @@ export async function ensureBaseline(prisma: PrismaClient): Promise<Baseline> {
   }
 
   const planDefs: Array<[keyof Baseline['plans'], number, number, string, boolean]> = [
-    ['LITE', 4, 15_000, 'Once a week — a relaxed pace to keep your English alive.', false],
-    ['STANDARD', 8, 26_000, 'Twice a week — our most popular rhythm for steady progress.', true],
-    ['INTENSIVE', 12, 36_000, 'Three times a week — fast progress in fluency and confidence.', false],
-    ['UNLIMITED', 20, 50_000, 'Up to 20 sessions — for those who want to speak English every day.', false],
+    ['LITE', 4, 16_000, 'Once a week — a relaxed pace to keep your English alive.', false],
+    ['STANDARD', 8, 28_000, 'Twice a week — our most popular rhythm for steady progress.', true],
+    ['INTENSIVE', 12, 39_000, 'Three times a week — fast progress in fluency and confidence.', false],
+    ['UNLIMITED', 20, 55_000, 'Up to 20 sessions — for those who want to speak English every day.', false],
   ];
   const plans = {} as Baseline['plans'];
   for (const [index, [code, visits, price, description, featured]] of planDefs.entries()) {
