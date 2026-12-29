@@ -225,6 +225,24 @@ describe('Altegio import', () => {
       expect((await client('+77045550002')).memberships[0].expiresAt.toISOString()).toBe('2027-01-20T18:59:59.999Z');
     });
 
+    it('an older membership works until the chosen date and can be extended after it', async () => {
+      const m = (await client('+77045550002')).memberships[0];
+      const addTo = async (startsAt: Date) =>
+        t.http().post(`/api/admin/sessions/${await f.session({ startsAt })}/participants`).set(f.admin.auth()).send({ clientId: m.clientId });
+      const extend = (days: number) => t.http().post(`/api/admin/memberships/${m.id}/extend`).set(f.admin.auth()).send({ days, reason: 'Не успел доходить' });
+      try {
+        t.clock.set(at('2027-01-20 12:00'));
+        expect((await addTo(at('2027-01-20 18:30'))).status).toBe(201);
+        t.clock.set(at('2027-02-10 12:00'));
+        expect((await addTo(at('2027-02-12 18:30'))).body.error.code).toMatch(/MEMBERSHIP/);
+        expect((await extend(7).expect(201)).body).toMatchObject({ status: 'ACTIVE', expiresOn: '2027-02-17', visitsRemaining: 1 });
+        expect((await addTo(at('2027-02-12 18:30'))).status).toBe(201);
+        expect(await f.visitsRemaining(m.id)).toBe(0);
+      } finally {
+        t.clock.set(at('2026-12-29 12:00'));
+      }
+    });
+
     it('transfers what is left of every valid membership', async () => {
       const preview = (await upload(report, true, '2027-01-31').expect(200)).body as Result;
       expect(preview).toMatchObject({ total: 6, created: 3, skipped: 3, errors: [{ message: expect.stringContaining('заморожен') }] });

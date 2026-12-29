@@ -349,7 +349,9 @@ export class MembershipsService {
     await this.prisma.transaction(async (tx) => {
       const m = await this.lockedMembership(tx, id);
       if (m.status === 'CANCELLED') throw new DomainError('MEMBERSHIP_NOT_ACTIVE');
-      const newExpiry = extendExpiry(m.expiresAt, days, tz);
+      // An expired membership gets its days from today, not from a date that has passed.
+      const now = this.clock.now();
+      const newExpiry = extendExpiry(m.expiresAt > now ? m.expiresAt : now, days, tz);
       await this.changeExpiry(tx, m, newExpiry, reason, actor, `Extended by ${days} day(s)`);
     });
     return this.detailById(id);

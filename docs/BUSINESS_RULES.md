@@ -49,6 +49,7 @@ Plans, prices and validity are editable (Admin → Memberships → Plans); chang
 - **Visit ledger:** every change is a transaction with a reason — purchase, grant, booking (−1), cancellation in time (+1), session cancelled by the club (+1), staff return (+1), staff adjustment (±N), extension (date change). The balance can't go below zero (database check).
 - **Expiry:** unused visits expire with the membership; bookings already made for sessions before the expiry stay valid.
 - **Low visits / expiring** notifications go out automatically (2 visits left ⚙️; 7, 3 and 1 days before expiry — editable automations).
+- An expired membership can still be extended or given a new end date; extending by days then counts from today.
 - Staff can extend, change the end date, adjust visits or cancel a membership — always with a mandatory reason (ledger + audit log).
 
 ## Booking, cancellation and no-shows

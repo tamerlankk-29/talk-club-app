@@ -159,7 +159,7 @@ export function MembershipActionDialog({ membership, action, open, onOpenChange 
     >
       <div className="space-y-4">
         {action === 'extend' && (
-          <Field label={tr.addDays} htmlFor="ma-days">
+          <Field label={tr.addDays} htmlFor="ma-days" hint={membership.status === 'EXPIRED' ? tr.expiredCountsFromToday : undefined}>
             <Input id="ma-days" type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
           </Field>
         )}
@@ -193,6 +193,7 @@ export function MembershipDrawer({ membershipId, open, onOpenChange }: { members
     queryFn: () => call(api.GET('/api/admin/memberships/{id}', { params: { path: { id: membershipId! } } })),
     enabled: open && !!membershipId,
   });
+  const expired = data?.status === 'EXPIRED';
   const active = data && (data.status === 'ACTIVE' || data.status === 'NOT_STARTED' || data.status === 'USED_UP');
   return (
     <Drawer open={open} onOpenChange={onOpenChange} title={data ? data.planName : tr.membership} description={data ? `${fmt.date(data.startsAt)} – ${fmt.date(data.expiresAt)}` : undefined} width="lg">
@@ -210,7 +211,7 @@ export function MembershipDrawer({ membershipId, open, onOpenChange }: { members
               <p className="text-xs text-muted">{tr.used}</p>
             </div>
             <div className="rounded-2xl bg-canvas p-3">
-              <p className="font-display text-2xl font-semibold">{data.daysLeft}</p>
+              <p className="font-display text-2xl font-semibold">{Math.max(0, data.daysLeft)}</p>
               <p className="text-xs text-muted">{tr.daysLeft}</p>
             </div>
           </div>
@@ -220,7 +221,7 @@ export function MembershipDrawer({ membershipId, open, onOpenChange }: { members
               {fmt.money(data.price)} · {tr.visitsCreditedN(data.visitsCredited)}
             </span>
           </div>
-          {canManage && active && (
+          {canManage && (active || expired) && (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" onClick={() => setAction('extend')}>
                 {tr.extend}
@@ -228,12 +229,16 @@ export function MembershipDrawer({ membershipId, open, onOpenChange }: { members
               <Button size="sm" variant="secondary" onClick={() => setAction('expiry')}>
                 {tr.changeExpiry}
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => setAction('adjust')}>
-                {tr.adjustVisits}
-              </Button>
-              <Button size="sm" variant="ghost" className="text-danger-700" onClick={() => setAction('cancel')}>
-                {tr.cancel}
-              </Button>
+              {active && (
+                <>
+                  <Button size="sm" variant="secondary" onClick={() => setAction('adjust')}>
+                    {tr.adjustVisits}
+                  </Button>
+                  <Button size="sm" variant="ghost" className="text-danger-700" onClick={() => setAction('cancel')}>
+                    {tr.cancel}
+                  </Button>
+                </>
+              )}
             </div>
           )}
           <div>
