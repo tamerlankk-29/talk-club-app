@@ -36,16 +36,18 @@ the end-to-end scenarios are covered by integration tests (see [TESTING.md](TEST
 
 | Plan | Visits | Price | Validity |
 | --- | --- | --- | --- |
-| LITE | 4 | 15,000 ₸ | 35 days |
-| STANDARD | 8 | 26,000 ₸ | 35 days |
-| INTENSIVE | 12 | 36,000 ₸ | 35 days |
-| UNLIMITED | 20 | 50,000 ₸ | 35 days |
+| LITE | 4 | 16,000 ₸ | 35 days |
+| STANDARD | 8 | 28,000 ₸ | 35 days |
+| INTENSIVE | 12 | 39,000 ₸ | 35 days |
+| UNLIMITED | 20 | 55,000 ₸ | 35 days |
 
 Plans, prices and validity are editable (Admin → Memberships → Plans); changes apply to new purchases only.
 
-- **Validity:** a membership purchased (activated) on day D is valid through the end of club-local day D + 35. Example: purchased 24 September → valid until 29 October inclusive.
-- **Activation:** when the payment is confirmed (or when staff grant a membership). A pending Kaspi request does not give visits yet.
-- **Which membership pays:** if a client has several, the usable one that expires first is used.
+- **Validity** is counted from the first session, not from the purchase: first session on day D → valid through the end of club-local day D + 35. Example: first session 24 September → valid until 29 October inclusive.
+- **What starts it:** the earliest booking that used a visit — attended, missed, cancelled too late or still ahead. A booking cancelled in time returns the visit and does not count, so without other bookings the membership is "not started" again and has no expiry date (`expiresAt: null` in the API). The same goes for a session cancelled by the club and a visit returned by staff.
+- **Until the first session** there is no time limit. Days added by staff before it lengthen the period; a date set by staff is fixed and bookings no longer move it.
+- **Visits** appear when the payment is confirmed (or when staff grant a membership). A pending Kaspi request does not give visits yet.
+- **Which membership pays:** if a client has several, the usable one that expires first is used; one that has not started yet comes last.
 - **Visit ledger:** every change is a transaction with a reason — purchase, grant, booking (−1), cancellation in time (+1), session cancelled by the club (+1), staff return (+1), staff adjustment (±N), extension (date change). The balance can't go below zero (database check).
 - **Expiry:** unused visits expire with the membership; bookings already made for sessions before the expiry stay valid.
 - **Low visits / expiring** notifications go out automatically (2 visits left ⚙️; 7, 3 and 1 days before expiry — editable automations).

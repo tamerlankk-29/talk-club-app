@@ -139,12 +139,17 @@ export class MembershipDto {
   price: number;
   currency: string;
   startsAt: Date;
-  expiresAt: Date;
-  originalExpiresAt: Date;
-  /** Last valid day in club time, yyyy-MM-dd */
-  expiresOn: string;
-  /** Whole days left until expiry (0 on the last day, negative when expired) */
-  daysLeft: number;
+  /** Days counted from the first session; null when the expiry date is fixed */
+  validityDays: number | null;
+  /** Session the validity is counted from; null until there is one */
+  firstSessionAt: Date | null;
+  /** Null until the first session: the validity has not started */
+  expiresAt: Date | null;
+  originalExpiresAt: Date | null;
+  /** Last valid day in club time, yyyy-MM-dd; null until the first session */
+  expiresOn: string | null;
+  /** Whole days left until expiry (0 on the last day, negative when expired); null until the first session */
+  daysLeft: number | null;
   isRenewal: boolean;
   paymentId: string | null;
   cancelReason: string | null;

@@ -50,3 +50,8 @@ export const WEEKDAYS_SHORT: readonly string[] = localized(() => labels().weekda
 export const TIME_OF_DAY_LABELS: Record<string, string> = localized(() => labels().timeOfDay, {});
 export const CATEGORY_LABELS: Record<string, string> = localized(() => labels().category, {});
 export const FORMAT_LABELS: Record<string, string> = localized(() => labels().format, {});
+
+/** A membership without an expiry date can be used, but its period waits for the first session. */
+export function membershipBadge(m: { status: string; expiresAt: string | null }): string {
+  return m.status === 'ACTIVE' && !m.expiresAt ? 'NOT_STARTED' : m.status;
+}

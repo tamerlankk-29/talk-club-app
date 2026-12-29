@@ -23,7 +23,7 @@ describe('Club operations', () => {
   const book = (c: TestClient, sessionId: string) => t.http().post(`/api/sessions/${sessionId}/book`).set(c.auth()).send({});
 
   describe('payments', () => {
-    it('online purchase: pending → paid via the provider callback → membership active for 35 days', async () => {
+    it('online purchase: pending → paid via the provider callback → membership with 35 days from the first session', async () => {
       const c = await f.client();
       const created = await t
         .http()
@@ -39,8 +39,10 @@ describe('Club operations', () => {
       expect(paid.body.status).toBe('PAID');
       const m = await t.prisma.membership.findFirstOrThrow({ where: { clientId: c.clientId } });
       expect(m.visitsRemaining).toBe(8);
-      // Bought on 5 October (club time) → valid through the end of 9 November.
-      expect(m.expiresAt.toISOString()).toBe(at('2026-11-09 23:59').toISOString().replace(':00.000Z', ':59.999Z'));
+      // The 35 days wait for the first session.
+      expect(m).toMatchObject({ validityDays: 35, firstSessionAt: null });
+      const mine = await t.http().get('/api/my/membership').set(c.auth()).expect(200);
+      expect(mine.body.current).toMatchObject({ status: 'ACTIVE', validityDays: 35, expiresAt: null, expiresOn: null, daysLeft: null });
       expect(await f.visitsRemaining(m.id)).toBe(8);
       const acceptance = await t.prisma.agreementAcceptance.findFirst({ where: { clientId: c.clientId, documentType: 'PUBLIC_OFFER' } });
       expect(acceptance).not.toBeNull();
@@ -68,7 +70,7 @@ describe('Club operations', () => {
         .send({ clientId: c.clientId, productType: 'MEMBERSHIP', planId: f.baseline.plans.INTENSIVE, methodCode: 'KASPI' })
         .expect(201);
       expect(request.body.status).toBe('PENDING');
-      expect(request.body.amount).toBe(36_000);
+      expect(request.body.amount).toBe(39_000);
 
       const confirmed = await t.http().post(`/api/admin/payments/${request.body.id}/confirm`).set(f.admin.auth()).send({ reference: 'KSP-445566' }).expect(200);
       expect(confirmed.body.status).toBe('PAID');

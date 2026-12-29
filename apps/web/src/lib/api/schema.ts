@@ -4240,14 +4240,24 @@ export interface components {
             currency: string;
             /** Format: date-time */
             startsAt: string;
+            /** @description Days counted from the first session; null when the expiry date is fixed */
+            validityDays: number | null;
+            /**
+             * Format: date-time
+             * @description Session the validity is counted from; null until there is one
+             */
+            firstSessionAt: string | null;
+            /**
+             * Format: date-time
+             * @description Null until the first session: the validity has not started
+             */
+            expiresAt: string | null;
             /** Format: date-time */
-            expiresAt: string;
-            /** Format: date-time */
-            originalExpiresAt: string;
-            /** @description Last valid day in club time, yyyy-MM-dd */
-            expiresOn: string;
-            /** @description Whole days left until expiry (0 on the last day, negative when expired) */
-            daysLeft: number;
+            originalExpiresAt: string | null;
+            /** @description Last valid day in club time, yyyy-MM-dd; null until the first session */
+            expiresOn: string | null;
+            /** @description Whole days left until expiry (0 on the last day, negative when expired); null until the first session */
+            daysLeft: number | null;
             isRenewal: boolean;
             paymentId: string | null;
             cancelReason: string | null;
@@ -4309,14 +4319,24 @@ export interface components {
             currency: string;
             /** Format: date-time */
             startsAt: string;
+            /** @description Days counted from the first session; null when the expiry date is fixed */
+            validityDays: number | null;
+            /**
+             * Format: date-time
+             * @description Session the validity is counted from; null until there is one
+             */
+            firstSessionAt: string | null;
+            /**
+             * Format: date-time
+             * @description Null until the first session: the validity has not started
+             */
+            expiresAt: string | null;
             /** Format: date-time */
-            expiresAt: string;
-            /** Format: date-time */
-            originalExpiresAt: string;
-            /** @description Last valid day in club time, yyyy-MM-dd */
-            expiresOn: string;
-            /** @description Whole days left until expiry (0 on the last day, negative when expired) */
-            daysLeft: number;
+            originalExpiresAt: string | null;
+            /** @description Last valid day in club time, yyyy-MM-dd; null until the first session */
+            expiresOn: string | null;
+            /** @description Whole days left until expiry (0 on the last day, negative when expired); null until the first session */
+            daysLeft: number | null;
             isRenewal: boolean;
             paymentId: string | null;
             cancelReason: string | null;
@@ -4379,14 +4399,24 @@ export interface components {
             currency: string;
             /** Format: date-time */
             startsAt: string;
+            /** @description Days counted from the first session; null when the expiry date is fixed */
+            validityDays: number | null;
+            /**
+             * Format: date-time
+             * @description Session the validity is counted from; null until there is one
+             */
+            firstSessionAt: string | null;
+            /**
+             * Format: date-time
+             * @description Null until the first session: the validity has not started
+             */
+            expiresAt: string | null;
             /** Format: date-time */
-            expiresAt: string;
-            /** Format: date-time */
-            originalExpiresAt: string;
-            /** @description Last valid day in club time, yyyy-MM-dd */
-            expiresOn: string;
-            /** @description Whole days left until expiry (0 on the last day, negative when expired) */
-            daysLeft: number;
+            originalExpiresAt: string | null;
+            /** @description Last valid day in club time, yyyy-MM-dd; null until the first session */
+            expiresOn: string | null;
+            /** @description Whole days left until expiry (0 on the last day, negative when expired); null until the first session */
+            daysLeft: number | null;
             isRenewal: boolean;
             paymentId: string | null;
             cancelReason: string | null;
@@ -4683,8 +4713,8 @@ export interface components {
             membershipId: string;
             planName: string;
             visits: number;
-            /** Format: date-time */
-            expiresAt: string;
+            /** @description Counted from the first session */
+            validityDays: number;
         };
         CancelGiftCertificateDto: {
             reason: string;
@@ -5910,9 +5940,13 @@ export interface components {
             planName: string;
             visitsRemaining: number;
             visitsTotal: number;
-            /** Format: date-time */
-            expiresAt: string;
-            expiresOn: string;
+            validityDays: number | null;
+            /**
+             * Format: date-time
+             * @description Null until the first session: the validity has not started
+             */
+            expiresAt: string | null;
+            expiresOn: string | null;
             status: string;
         };
         ClientNextBookingDto: {
@@ -16021,7 +16055,7 @@ export interface operations {
             query?: {
                 /** @description Validate and count without writing anything */
                 dryRun?: boolean;
-                /** @description Memberships only, when the file has no expiry date: how many days they last from the sale */
+                /** @description Memberships only, when the file has no expiry date: how many days they last from the first visit */
                 validDays?: number;
                 /** @description Memberships only, when the file has no expiry date: the last day (yyyy-MM-dd) of those already over by validDays, or of all without it */
                 validUntil?: string;

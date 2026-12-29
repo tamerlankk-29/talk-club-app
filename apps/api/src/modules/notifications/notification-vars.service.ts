@@ -7,6 +7,7 @@ import { TemplateVars } from '../../common/utils/template';
 import { daysBetweenLocal, formatClock, formatLocalDate, formatSessionTime, zoned } from '../../common/utils/time';
 import { confirmationState } from '../../domain/confirmation-policy';
 import { levelRangeLabel } from '../../domain/level-policy';
+import { hasStarted } from '../../domain/membership-rules';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 
@@ -136,13 +137,20 @@ export class NotificationVarsService {
     const location = await this.prisma.location.findFirst({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } });
     const tz = location?.timezone ?? 'Asia/Almaty';
     const days = daysBetweenLocal(this.clock.now(), m.expiresAt, tz);
+    const started = hasStarted(m);
+    const length = m.validityDays ?? 0;
     return {
       clientId: m.clientId,
       membershipId: m.id,
       planName: m.planName,
       visits: m.visitsTotal,
       visitsRemaining: m.visitsRemaining,
-      expiryDate: localized((l) => formatLocalDate(m.expiresAt, tz, l)),
+      expiryDate: started ? localized((l) => formatLocalDate(m.expiresAt, tz, l)) : '',
+      validity: localized((l) => {
+        if (!started) return l === 'ru' ? `срок ${length} дн. начнётся с первого занятия` : l === 'kk' ? `${length} күндік мерзім бірінші сабақтан басталады` : `valid for ${length} days from your first session`;
+        const date = formatLocalDate(m.expiresAt, tz, l);
+        return l === 'ru' ? `действует до ${date}` : l === 'kk' ? `${date} дейін жарамды` : `valid until ${date}`;
+      }),
       days,
       daysText: this.daysText(days),
       clientName: fullName(m.client.firstName, m.client.lastName),

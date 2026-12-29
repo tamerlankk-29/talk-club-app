@@ -70,8 +70,8 @@ export const TEMPLATE_TRANSLATIONS: Record<string, { ru: TemplateText; kk: Templ
     kk: { title: 'Төлем қабылданды', body: '{{description}} үшін {{amount}} ₸ алдық. Рақмет!', buttonLabel: 'Төлемді ашу' },
   },
   'membership.activated': {
-    ru: { title: 'Абонемент {{planName}} активен', body: 'Визитов: {{visits}}, действует до {{expiryDate}}. Пора записаться на следующее занятие!', buttonLabel: 'Записаться' },
-    kk: { title: '{{planName}} абонементі белсенді', body: 'Келу саны: {{visits}}, {{expiryDate}} дейін жарамды. Келесі сабаққа жазылатын уақыт!', buttonLabel: 'Сабаққа жазылу' },
+    ru: { title: 'Абонемент {{planName}} активен', body: 'Визитов: {{visits}}, {{validity}}. Пора записаться на следующее занятие!', buttonLabel: 'Записаться' },
+    kk: { title: '{{planName}} абонементі белсенді', body: 'Келу саны: {{visits}}, {{validity}}. Келесі сабаққа жазылатын уақыт!', buttonLabel: 'Сабаққа жазылу' },
   },
   'membership.expiring': {
     ru: { title: 'Абонемент заканчивается {{daysText}}', body: 'Ваш абонемент Talk Club заканчивается {{daysText}} ({{expiryDate}}). Осталось визитов: {{visitsRemaining}}.', buttonLabel: 'Продлить абонемент' },

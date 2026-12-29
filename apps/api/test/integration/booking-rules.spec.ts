@@ -133,10 +133,19 @@ describe('Booking & membership rules', () => {
     expect(await f.visitsRemaining(m)).toBe(4);
   });
 
+  /** A membership whose first session was at `when`. */
+  const memberSince = async (c: TestClient, when: string) => {
+    const now = t.clock.now();
+    t.clock.set(new Date(at(when).getTime() - 2 * 86_400_000));
+    await f.membership(c.clientId, { visits: 8 });
+    await book(c, await f.session({ startsAt: at(when) })).expect(201);
+    t.clock.set(now);
+  };
+
   it('CASE 5 — an expired membership cannot be used for new bookings', async () => {
     const c = await f.client();
-    // Bought 40 days ago with 35-day validity → expired on 4 October (end of day).
-    await f.membership(c.clientId, { visits: 8, startsAt: at('2026-08-26 12:00') });
+    // First session 40 days ago with 35-day validity → expired on 30 September (end of day).
+    await memberSince(c, '2026-08-26 18:30');
     const s = await f.session({ startsAt: at('2026-10-07 18:30') });
 
     const before = await book(c, s).expect(409);
@@ -149,7 +158,7 @@ describe('Booking & membership rules', () => {
 
   it('a valid membership cannot book a session after its expiry date', async () => {
     const c = await f.client();
-    await f.membership(c.clientId, { visits: 8, startsAt: at('2026-09-01 12:00') }); // valid through 6 October
+    await memberSince(c, '2026-09-01 18:30'); // valid through 6 October
     const s = await f.session({ startsAt: at('2026-10-07 18:30') });
     const res = await book(c, s).expect(409);
     expect(res.body.error.code).toBe('BOOKING_MEMBERSHIP_EXPIRES_BEFORE_SESSION');
@@ -225,7 +234,7 @@ describe('Booking & membership rules', () => {
     expect(confirmed.body.status).toBe('PAID');
 
     const overview = await t.http().get('/api/my/membership').set(c.auth()).expect(200);
-    expect(overview.body.current).toMatchObject({ planName: 'STANDARD', visitsTotal: 8, visitsRemaining: 8, status: 'ACTIVE', expiresOn: '2026-11-09' });
+    expect(overview.body.current).toMatchObject({ planName: 'STANDARD', visitsTotal: 8, visitsRemaining: 8, status: 'ACTIVE', expiresOn: null });
 
     // Week 1: 1 session, week 2: 3, week 3: none, week 4: 2.
     const slots = ['2026-10-07 18:30', '2026-10-12 13:00', '2026-10-14 13:00', '2026-10-16 13:00', '2026-10-27 18:30', '2026-10-29 18:30'];
@@ -235,7 +244,84 @@ describe('Booking & membership rules', () => {
       await book(c, s).expect(201);
     }
     const after = await t.http().get('/api/my/membership').set(c.auth()).expect(200);
-    expect(after.body.current).toMatchObject({ visitsRemaining: 2, visitsUsed: 6, status: 'ACTIVE' });
+    expect(after.body.current).toMatchObject({ visitsRemaining: 2, visitsUsed: 6, status: 'ACTIVE', expiresOn: '2026-11-11' });
+  });
+
+  describe('the 35 days start with the first session', () => {
+    const cancel = (c: TestClient, bookingId: string) => t.http().post(`/api/bookings/${bookingId}/cancel`).set(c.auth()).send({});
+    const current = async (c: TestClient) => (await t.http().get('/api/my/membership').set(c.auth()).expect(200)).body.current;
+    const bookAt = async (c: TestClient, when: string) => {
+      const sessionId = await f.session({ startsAt: at(when) });
+      return { sessionId, bookingId: (await book(c, sessionId).expect(201)).body.booking.id as string };
+    };
+
+    it('cancelled in time → not started; the period then starts with the next session', async () => {
+      const c = await f.client();
+      await f.membership(c.clientId);
+      const first = await bookAt(c, '2026-10-08 18:30');
+      expect(await current(c)).toMatchObject({ expiresOn: '2026-11-12', firstSessionAt: at('2026-10-08 18:30').toISOString() });
+      await cancel(c, first.bookingId).expect(200);
+      expect(await current(c)).toMatchObject({ visitsRemaining: 8, expiresOn: null, firstSessionAt: null, status: 'ACTIVE' });
+      // Bought long ago and still waiting for the first session.
+      t.clock.set(at('2027-01-10 10:00'));
+      await bookAt(c, '2027-01-12 18:30');
+      expect(await current(c)).toMatchObject({ expiresOn: '2027-02-16' });
+      // An earlier session booked later becomes the first one.
+      await bookAt(c, '2027-01-11 20:30');
+      expect(await current(c)).toMatchObject({ expiresOn: '2027-02-15', visitsRemaining: 6 });
+      const late = await f.session({ startsAt: at('2027-02-16 18:30') });
+      t.clock.set(at('2027-02-10 10:00'));
+      expect((await book(c, late).expect(409)).body.error.code).toBe('BOOKING_MEMBERSHIP_EXPIRES_BEFORE_SESSION');
+    });
+
+    it('too late to cancel, or missed → started; a visit returned by staff → not started', async () => {
+      const c = await f.client();
+      await f.membership(c.clientId);
+      const b = await bookAt(c, '2026-10-08 18:30');
+      t.clock.set(at('2026-10-08 10:00'));
+      expect((await cancel(c, b.bookingId)).body.error.code).toBe('BOOKING_LATE_CANCELLATION_FORBIDDEN');
+      await t.http().post(`/api/admin/bookings/${b.bookingId}/cancel`).set(f.admin.auth()).send({ reason: 'Called too late' }).expect(200);
+      expect(await current(c)).toMatchObject({ visitsRemaining: 7, expiresOn: '2026-11-12' });
+      await t.http().post('/api/admin/memberships/return-visit').set(f.admin.auth()).send({ bookingId: b.bookingId, reason: 'Was ill' }).expect(201);
+      expect(await current(c)).toMatchObject({ visitsRemaining: 8, expiresOn: null });
+    });
+
+    it('follows a session that is moved or cancelled by the club', async () => {
+      const c = await f.client();
+      await f.membership(c.clientId);
+      const b = await bookAt(c, '2026-10-09 18:30');
+      await t.http().patch(`/api/admin/sessions/${b.sessionId}`).set(f.admin.auth()).send({ date: '2026-10-15' }).expect(200);
+      expect(await current(c)).toMatchObject({ expiresOn: '2026-11-19' });
+      await t.http().post(`/api/admin/sessions/${b.sessionId}/cancel`).set(f.admin.auth()).send({ reason: 'Teacher is ill' }).expect(200);
+      expect(await current(c)).toMatchObject({ visitsRemaining: 8, expiresOn: null });
+    });
+
+    it('staff can add days before and after the start, or fix the date', async () => {
+      const c = await f.client();
+      const id = await f.membership(c.clientId);
+      const change = async (path: string, body: object) => (await t.http().post(`/api/admin/memberships/${id}/${path}`).set(f.admin.auth()).send({ ...body, reason: 'Asked for it' }).expect(201)).body;
+      expect(await change('extend', { days: 5 })).toMatchObject({ validityDays: 40, expiresOn: null });
+      const b = await bookAt(c, '2026-10-08 18:30');
+      expect(await current(c)).toMatchObject({ expiresOn: '2026-11-17' });
+      expect(await change('extend', { days: 7 })).toMatchObject({ validityDays: 47, expiresOn: '2026-11-24' });
+      await cancel(c, b.bookingId).expect(200);
+      await bookAt(c, '2026-10-09 18:30');
+      expect(await current(c)).toMatchObject({ expiresOn: '2026-11-25' });
+      expect(await change('expiry', { expiresOn: '2026-12-31' })).toMatchObject({ validityDays: null, expiresOn: '2026-12-31' });
+      await bookAt(c, '2026-10-07 20:30');
+      expect(await current(c)).toMatchObject({ expiresOn: '2026-12-31' });
+    });
+
+    it('uses the running membership first and starts the new one only when it is needed', async () => {
+      const c = await f.client();
+      await f.membership(c.clientId, { visits: 2 });
+      await bookAt(c, '2026-10-08 18:30');
+      const next = await f.membership(c.clientId);
+      await bookAt(c, '2026-10-10 20:30');
+      expect(await t.prisma.membership.findUniqueOrThrow({ where: { id: next } })).toMatchObject({ visitsRemaining: 8, firstSessionAt: null });
+      await bookAt(c, '2026-10-12 20:30');
+      expect(await t.prisma.membership.findUniqueOrThrow({ where: { id: next } })).toMatchObject({ visitsRemaining: 7, firstSessionAt: at('2026-10-12 20:30') });
+    });
   });
 
   it('prevents double booking and overlapping bookings', async () => {

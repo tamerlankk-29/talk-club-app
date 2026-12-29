@@ -19,6 +19,7 @@ import { fmt } from '@/lib/format';
 import { CATEGORY_LABELS } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
 import { clientsMessages } from '@/lib/i18n/messages/admin/clients';
+import { membershipMessages } from '@/lib/i18n/messages/membership';
 
 type Row = S<'ClientListItemDto'>;
 type Category = S<'ClientCategory'>;
@@ -26,6 +27,7 @@ const PAGE_SIZE = 25;
 
 function MembershipCell({ m }: { m: Row['membership'] }) {
   const tr = useT(clientsMessages);
+  const tm = useT(membershipMessages);
   if (!m) return <span className="text-sm text-subtle">{tr.noMembership}</span>;
   const low = m.visitsRemaining <= 1;
   return (
@@ -33,7 +35,7 @@ function MembershipCell({ m }: { m: Row['membership'] }) {
       <p className="font-semibold">
         {m.planName} · <span className={low ? 'text-warning-700' : ''}>{tr.leftCount(m.visitsRemaining)}</span>
       </p>
-      <p className="text-xs text-muted">{tr.untilDate(fmt.dateShort(m.expiresAt))}</p>
+      <p className="text-xs text-muted">{m.expiresAt ? tr.untilDate(fmt.dateShort(m.expiresAt)) : tm.fromFirstSession(m.validityDays ?? 0)}</p>
     </div>
   );
 }

@@ -113,5 +113,6 @@ export class GiftRedeemedDto {
   membershipId: string;
   planName: string;
   visits: number;
-  expiresAt: Date;
+  /** Counted from the first session */
+  validityDays: number;
 }

@@ -9,6 +9,7 @@ import { localToUtc } from '../../common/utils/time';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthContextService } from '../auth/auth-context.service';
+import { hasStarted } from '../../domain/membership-rules';
 import { AuthService } from '../auth/auth.service';
 import { BookingsService } from '../bookings/bookings.service';
 import { ClientSessionDto } from '../bookings/dto/booking.dto';
@@ -304,7 +305,8 @@ export class MeService {
         visitsTotal: m.visitsTotal,
         visitsRemaining: m.visitsRemaining,
         startsAt: m.startsAt,
-        expiresAt: m.expiresAt,
+        validityDays: m.validityDays,
+        expiresAt: hasStarted(m) ? m.expiresAt : null,
         price: m.price,
         ledger: m.transactions.map((t) => ({ type: t.type, delta: t.delta, balanceAfter: t.balanceAfter, reason: t.reason, at: t.createdAt })),
       })),

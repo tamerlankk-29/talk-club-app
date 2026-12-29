@@ -130,12 +130,12 @@ function ImportPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('clients');
   const [file, setFile] = useState<File | null>(null);
-  const [expiry, setExpiry] = useState<'sale' | 'date'>('sale');
+  const [expiry, setExpiry] = useState<'visit' | 'date'>('visit');
   const [validDays, setValidDays] = useState('35');
   const [validUntil, setValidUntil] = useState('');
   const query = new URLSearchParams();
   if (kind === 'altegio-memberships') {
-    if (expiry === 'sale' && validDays) query.set('validDays', validDays);
+    if (expiry === 'visit' && validDays) query.set('validDays', validDays);
     if (validUntil) query.set('validUntil', validUntil);
   }
   const [result, setResult] = useState<S<'ImportResultDto'> | null>(null);
@@ -189,15 +189,15 @@ function ImportPanel() {
                   id="im-expiry"
                   value={expiry}
                   onChange={(e) => {
-                    setExpiry(e.target.value as 'sale' | 'date');
+                    setExpiry(e.target.value as 'visit' | 'date');
                     setResult(null);
                   }}
                 >
-                  <option value="sale">{tr.expiryFromSale}</option>
+                  <option value="visit">{tr.expiryFromVisit}</option>
                   <option value="date">{tr.expiryOneDate}</option>
                 </Select>
               </Field>
-              {expiry === 'sale' && (
+              {expiry === 'visit' && (
                 <Field label={tr.validDays} htmlFor="im-days">
                   <Input
                     id="im-days"
@@ -212,7 +212,7 @@ function ImportPanel() {
                   />
                 </Field>
               )}
-              <Field label={expiry === 'sale' ? tr.validUntilOlder : tr.validUntil} htmlFor="im-valid" hint={expiry === 'sale' ? tr.validUntilOlderHint : undefined}>
+              <Field label={expiry === 'visit' ? tr.validUntilOlder : tr.validUntil} htmlFor="im-valid" hint={expiry === 'visit' ? tr.validUntilOlderHint : undefined}>
                 <Input
                   id="im-valid"
                   type="date"

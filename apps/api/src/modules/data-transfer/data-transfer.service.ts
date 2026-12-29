@@ -8,14 +8,14 @@ import { DomainError } from '../../common/errors/domain-error';
 import { requestLocale } from '../../common/request-context';
 import { fullName } from '../../common/utils/names';
 import { normalizePhone } from '../../common/utils/phone';
-import { computeMembershipExpiry } from '../../domain/membership-rules';
+import { computeMembershipExpiry, hasStarted, NOT_STARTED_EXPIRY } from '../../domain/membership-rules';
 import { formatSessionTime, localClock, localDate } from '../../common/utils/time';
 import { lockRows, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { PipelineService, STAGE_LABELS } from '../crm/pipeline.service';
 import { MembershipLedgerService } from '../memberships/membership-ledger.service';
-import { MembershipsService } from '../memberships/memberships.service';
+import { type ImportedValidity, MembershipsService } from '../memberships/memberships.service';
 import { ReportsService } from '../reports/reports.service';
 import { SettingsService } from '../settings/settings.service';
 import {
@@ -60,12 +60,12 @@ interface ImportRun {
   now: Date;
   t: ImportTexts;
   /** Totals shown under the result */
-  counts: { inactive: number; saleExpiry: number; sharedExpiry: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
+  counts: { inactive: number; firstVisitExpiry: number; notStarted: number; sharedExpiry: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
   /** One-off remarks (new teacher, matched plan) */
   remarks: Set<string>;
   /** Last day of memberships without an expiry date in the file */
   validUntil: DateTime | null;
-  /** …or their length in days from the sale */
+  /** …or their length in days from the first visit */
   validDays: number | null;
   /** Usual number of visits by membership type */
   visitsByType: Map<string, number>;
@@ -87,6 +87,8 @@ const NOT_CUSTOMER_YET = ['NEW_LEAD', 'CONTACTED', 'INTERESTED', 'TRIAL_BOOKED',
 
 /** Where the number of write-offs goes when the file lists them one by one. */
 const WRITE_OFFS = 'Списано';
+/** Date of the earliest write-off, added by `groupWriteOffs` too */
+const FIRST_WRITE_OFF = 'Первое списание';
 
 const A = {
   firstName: ['first_name', 'firstname', 'Имя', 'First name', 'name', 'Name', 'Клиент', 'Client', 'ФИО', 'Full name', 'Имя клиента', 'Client name', 'Владелец', 'Покупатель', 'Owner', 'Buyer'],
@@ -179,6 +181,7 @@ export class DataTransferService {
     const tz = range.tz;
     const d = (date: Date | null | undefined) => (date ? localDate(date, tz) : '');
     const dt = (date: Date | null | undefined) => (date ? `${localDate(date, tz)} ${localClock(date, tz)}` : '');
+    const expires = (m?: { expiresAt: Date }) => (m && hasStarted(m) ? d(m.expiresAt) : '');
     let rows: unknown[] = [];
     let columns: CsvColumn<any>[] = [];
 
@@ -209,7 +212,7 @@ export class DataTransferService {
           { header: 'Last visit', value: (c) => d(c.lastVisitAt) },
           { header: 'Membership', value: (c) => c.memberships[0]?.planName },
           { header: 'Visits remaining', value: (c) => c.memberships[0]?.visitsRemaining },
-          { header: 'Membership expires', value: (c) => d(c.memberships[0]?.expiresAt) },
+          { header: 'Membership expires', value: (c) => expires(c.memberships[0]) },
           { header: 'Total visits', value: (c) => c._count.bookings },
           { header: 'Marketing consent', value: (c) => (c.marketingConsent ? 'yes' : 'no') },
           { header: 'Tags', value: (c) => c.tags.map((t: { tag: { name: string } }) => t.tag.name).join(', ') },
@@ -286,7 +289,7 @@ export class DataTransferService {
           { header: 'Visits', value: (m) => m.visitsTotal },
           { header: 'Visits remaining', value: (m) => m.visitsRemaining },
           { header: 'Start', value: (m) => d(m.startsAt) },
-          { header: 'Expires', value: (m) => d(m.expiresAt) },
+          { header: 'Expires', value: (m) => expires(m) },
           { header: 'Price (KZT)', value: (m) => m.price },
           { header: 'Renewal', value: (m) => (m.isRenewal ? 'yes' : 'no') },
         ];
@@ -334,7 +337,7 @@ export class DataTransferService {
   // ═════════════════ Imports ═════════════════
 
   /**
-   * For memberships whose expiry date is not in the file: `validDays` counts it from the sale, and
+   * For memberships whose expiry date is not in the file: `validDays` counts it from the first visit, and
    * `validUntil` (yyyy-MM-dd) is for those already over by that rule, or for all without `validDays`.
    */
   async import(
@@ -348,10 +351,10 @@ export class DataTransferService {
     const spec = COLUMNS[kind];
     const reads = spec.reads.flat();
     const table = await readTable(file.buffer, file.originalname, reads);
-    const rows = kind === 'altegio-memberships' ? this.groupWriteOffs(table.rows) : table.rows;
+    const tz = await this.catalog.defaultTimezone();
+    const rows = kind === 'altegio-memberships' ? this.groupWriteOffs(table.rows, tz) : table.rows;
     if (!rows.length) throw new DomainError('IMPORT_INVALID_FILE', { message: 'The file has no data rows.' });
     if (rows.length > 20_000) throw new DomainError('IMPORT_INVALID_FILE', { message: 'Please split files larger than 20,000 rows.' });
-    const tz = await this.catalog.defaultTimezone();
     const lastDay = validUntil ? DateTime.fromISO(validUntil, { zone: tz }).endOf('day') : null;
     if (lastDay && lastDay.toJSDate() <= this.clock.now()) throw new DomainError('IMPORT_INVALID_FILE', { message: t.validUntilPast });
     const missing = spec.needs.filter(([name, options]) => !(name === 'expiry' && (lastDay || validDays)) && !hasColumn(table.columns, options.flat())).map(([name]) => t.column[name]);
@@ -371,7 +374,7 @@ export class DataTransferService {
       actorId: actor.id,
       now: this.clock.now(),
       t,
-      counts: { inactive: 0, saleExpiry: 0, sharedExpiry: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
+      counts: { inactive: 0, firstVisitExpiry: 0, notStarted: 0, sharedExpiry: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
       remarks: new Set(),
       newSessions: new Set(),
       starts: new Map(),
@@ -406,7 +409,8 @@ export class DataTransferService {
     const { counts } = run;
     result.notes = [
       ...run.remarks,
-      ...(counts.saleExpiry && validDays ? [t.saleExpiry(counts.saleExpiry, validDays)] : []),
+      ...(counts.firstVisitExpiry && validDays ? [t.firstVisitExpiry(counts.firstVisitExpiry, validDays)] : []),
+      ...(counts.notStarted && validDays ? [t.notStarted(counts.notStarted, validDays)] : []),
       ...(counts.sharedExpiry && lastDay ? [(validDays ? t.lateExpiry : t.sharedExpiry)(counts.sharedExpiry, lastDay.toFormat('dd.MM.yyyy'))] : []),
       ...(counts.inactive ? [t.inactiveMemberships(counts.inactive)] : []),
       ...(counts.futureWithVisit ? [t.futureWithVisit(counts.futureWithVisit)] : []),
@@ -575,20 +579,24 @@ export class DataTransferService {
 
   /**
    * The Altegio report has a line per write-off: the first one describes the membership, the next
-   * ones only have the date and place of the write-off. They become one row with their number.
+   * ones only have the date and place of the write-off. They become one row with their number and first date.
    */
-  private groupWriteOffs(rows: Table['rows']): Table['rows'] {
+  private groupWriteOffs(rows: Table['rows'], tz: string): Table['rows'] {
     if (!rows.length || !hasColumn(Object.keys(rows[0].data), A.writtenOffAt)) return rows;
     const out: Table['rows'] = [];
     let used = 0;
+    let first: DateTime | null = null;
     for (const { line, data } of rows) {
-      const writeOff = pick(data, A.writtenOffAt) ? 1 : 0;
+      const writtenOffAt = pick(data, A.writtenOffAt);
       if (!out.length || pick(data, A.membershipNumber) || pick(data, A.membershipName) || pick(data, A.status)) {
         used = 0;
+        first = null;
         out.push({ line, data: { ...data } });
       }
-      used += writeOff;
-      out[out.length - 1].data[WRITE_OFFS] = String(used);
+      const at = parseDateTime(writtenOffAt, tz);
+      if (at && (!first || at < first)) first = at;
+      used += writtenOffAt ? 1 : 0;
+      Object.assign(out[out.length - 1].data, { [WRITE_OFFS]: String(used), [FIRST_WRITE_OFF]: first?.toFormat('dd.MM.yyyy HH:mm') ?? '' });
     }
     return out;
   }
@@ -627,9 +635,9 @@ export class DataTransferService {
     const seen = (run.refs.get(key) ?? 0) + 1;
     run.refs.set(key, seen);
     const externalRef = seen === 1 ? key : `${key}#${seen}`;
-    const existing = await this.prisma.membership.findUnique({ where: { externalRef }, select: { id: true, expiresAt: true, visitsRemaining: true } });
-    const sync = async (visitsRemaining: number, expiresAt: Date): Promise<Outcome> => {
-      const target = { visitsRemaining, expiresAt, reason: IMPORT_REASON, actorUserId: run.actorId };
+    const existing = await this.prisma.membership.findUnique({ where: { externalRef }, select: { id: true, visitsRemaining: true } });
+    const sync = async (visitsRemaining: number, validity?: ImportedValidity): Promise<Outcome> => {
+      const target = { visitsRemaining, validity, reason: IMPORT_REASON, actorUserId: run.actorId };
       const synced = await this.prisma.transaction((tx) => this.memberships.syncExternal(tx, existing!.id, target, run.dryRun));
       if (!synced) throw new RowError(t.usedHere);
       return synced === 'updated' ? 'updated' : 'skipped';
@@ -637,7 +645,7 @@ export class DataTransferService {
     const inactive = async (): Promise<Outcome> => {
       run.counts.inactive += 1;
       // Transferred by an earlier file and used up or expired in Altegio since then.
-      return existing && existing.visitsRemaining > 0 ? sync(0, existing.expiresAt) : 'skipped';
+      return existing && existing.visitsRemaining > 0 ? sync(0) : 'skipped';
     };
     if (state === 'INACTIVE') return inactive();
     const balance = this.readBalance(row);
@@ -648,25 +656,33 @@ export class DataTransferService {
     const rawValidity = pick(row, A.validity);
     // Without an expiry date in the file a frozen one must not pass for expired.
     if (state === 'FROZEN' && !rawValidity) throw new RowError(t.frozen);
-    const bySale = !rawValidity && run.validDays && sold ? DateTime.fromJSDate(computeMembershipExpiry(sold.toJSDate(), run.validDays, tz), { zone: tz }) : null;
-    const saleRule = !!bySale && bySale.toJSDate() > now;
-    if (bySale && !saleRule && !run.validUntil) throw new RowError(t.saleExpiryOver(bySale.toFormat('dd.MM.yyyy')));
-    const chosen = saleRule ? bySale : (run.validUntil ?? bySale);
+    const firstVisit = parseDateTime(row[FIRST_WRITE_OFF] ?? '', tz) ?? activated;
+    const byRule = !rawValidity && run.validDays ? run.validDays : null;
+    const ruleEnd = byRule && firstVisit ? DateTime.fromJSDate(computeMembershipExpiry(firstVisit.toJSDate(), byRule, tz), { zone: tz }) : null;
+    // Used, but the file does not say when it began.
+    const unknownStart = !!byRule && !firstVisit && balance.total !== null && balance.total > balance.remaining;
+    const notStarted = !!byRule && !firstVisit && !unknownStart;
+    const ruleApplies = !!ruleEnd && ruleEnd.toJSDate() > now;
+    if (byRule && !notStarted && !ruleApplies && !run.validUntil) throw new RowError(ruleEnd ? t.firstVisitExpiryOver(ruleEnd.toFormat('dd.MM.yyyy')) : t.firstVisitUnknown);
+    const chosen = ruleApplies ? ruleEnd : run.validUntil;
     const validity = rawValidity || !chosen ? parseValidity(rawValidity, tz, activated ?? sold) : { start: null, end: chosen };
-    if (!validity) throw new RowError(t.noExpiry(rawValidity));
-    const expiresAt = validity.end.toJSDate();
+    if (!notStarted && !validity) throw new RowError(t.noExpiry(rawValidity));
+    const expiresAt = notStarted ? NOT_STARTED_EXPIRY : validity!.end.toJSDate();
     if (expiresAt <= now) return inactive();
     if (state === 'FROZEN') throw new RowError(t.frozen);
     if (!name) throw new RowError(t.noMembershipName);
     const phone = this.phoneOf(row, run);
-    if (!rawValidity) run.counts[saleRule ? 'saleExpiry' : 'sharedExpiry'] += 1;
+    if (!rawValidity) run.counts[notStarted ? 'notStarted' : ruleApplies ? 'firstVisitExpiry' : 'sharedExpiry'] += 1;
+    const imported: ImportedValidity = notStarted
+      ? { validityDays: byRule, expiresAt, firstSessionAt: null }
+      : { validityDays: null, expiresAt, firstSessionAt: firstVisit?.toJSDate() ?? null };
 
     const visitsTotal = Math.max(balance.total ?? visitsInName(name) ?? balance.remaining, balance.remaining);
     const price = parseAmount(pick(row, A.cost)) ?? 0;
-    if (existing) return sync(balance.remaining, expiresAt);
-    const starts = (activated ?? validity.start ?? sold)?.toJSDate() ?? now;
+    if (existing) return sync(balance.remaining, imported);
+    const starts = (activated ?? validity?.start ?? sold)?.toJSDate() ?? now;
     const startsAt = starts < expiresAt ? starts : now;
-    const plan = await this.planFor(name, run.visitsByType.get(words(name).join(' ')) ?? visitsTotal, price, Math.max(1, Math.round((expiresAt.getTime() - startsAt.getTime()) / 86_400_000)), run);
+    const plan = await this.planFor(name, run.visitsByType.get(words(name).join(' ')) ?? visitsTotal, price, byRule ?? Math.max(1, Math.round((expiresAt.getTime() - startsAt.getTime()) / 86_400_000)), run);
     if (run.dryRun || !plan) return 'created';
 
     const client = await this.clientByPhone(phone, row);
@@ -677,7 +693,7 @@ export class DataTransferService {
         plan,
         planName: name,
         startsAt,
-        expiresAt,
+        validity: imported,
         visitsTotal,
         visitsRemaining: balance.remaining,
         price,

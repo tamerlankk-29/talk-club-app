@@ -144,7 +144,7 @@ const DEFAULT_RULES = `### Sessions
 - Please arrive a few minutes early so the session can start on time.
 
 ### Memberships
-- Memberships are valid for **35 days** from the purchase date.
+- Memberships are valid for **35 days** from the first session. A booking cancelled in time does not start the period.
 - Visits can be used at your own pace — there is no weekly minimum.
 - Unused visits expire together with the membership.
 
@@ -279,7 +279,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
       {
         question: 'How long is a membership valid?',
         answer:
-          'Every membership is valid for 35 days from the purchase date. You can attend at any rhythm — one session one week and three the next — as long as you have visits left.',
+          'Every membership is valid for 35 days from your first session. A booking cancelled in time does not start the period. You can attend at any rhythm — one session one week and three the next — as long as you have visits left.',
       },
       {
         question: 'What happens if I cancel?',

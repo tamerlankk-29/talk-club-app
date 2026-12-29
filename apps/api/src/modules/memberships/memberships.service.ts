@@ -7,7 +7,7 @@ import { EventBus } from '../../common/events/event-bus.service';
 import { ActorRef, Events, MembershipActivatedEvent } from '../../common/events/events';
 import { fullName } from '../../common/utils/names';
 import { daysBetweenLocal, localDate, localToUtc, zoned } from '../../common/utils/time';
-import { computeMembershipExpiry, extendExpiry, membershipDisplayStatus } from '../../domain/membership-rules';
+import { extendExpiry, hasStarted, membershipDisplayStatus, NOT_STARTED_EXPIRY } from '../../domain/membership-rules';
 import { Db, lockRows, PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CatalogService } from '../catalog/catalog.service';
@@ -22,6 +22,15 @@ import {
   MyMembershipOverviewDto,
 } from './dto/membership.dto';
 import { CREDIT_TYPES, MembershipLedgerService, USAGE_TYPES } from './membership-ledger.service';
+
+/** A date from the other system, or days that start with the first session here. */
+export type ImportedValidity =
+  | { validityDays: null; expiresAt: Date; firstSessionAt: Date | null }
+  | { validityDays: number; expiresAt: typeof NOT_STARTED_EXPIRY; firstSessionAt: null };
+
+/** Soonest first; those that have not started yet come last. */
+export const byExpiry = (a: { expiresAt: Date | null }, b: { expiresAt: Date | null }) =>
+  (a.expiresAt ?? NOT_STARTED_EXPIRY).getTime() - (b.expiresAt ?? NOT_STARTED_EXPIRY).getTime();
 
 @Injectable()
 export class MembershipsService {
@@ -47,7 +56,7 @@ export class MembershipsService {
     const dtos = await this.toDtos(rows);
     const active = dtos
       .filter((m) => m.status === 'ACTIVE' || m.status === 'USED_UP' || m.status === 'NOT_STARTED')
-      .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime());
+      .sort(byExpiry);
     const past = dtos.filter((m) => !active.includes(m));
     const current = active.find((m) => m.status === 'ACTIVE') ?? active[0] ?? null;
     return { current, active, past };
@@ -117,21 +126,19 @@ export class MembershipsService {
 
   /**
    * Creates and activates a membership for a confirmed payment:
-   * start = now, expiry = end of day (start + plan validity), visits credited
-   * through the ledger (PURCHASE). Idempotent per payment.
+   * visits credited through the ledger (PURCHASE); the validity starts with the
+   * first session. Idempotent per payment.
    */
   async activateFromPayment(tx: Tx, payment: Payment, actorUserId: string | null): Promise<Membership> {
     const existing = await tx.membership.findUnique({ where: { paymentId: payment.id } });
     if (existing) return existing;
     if (!payment.membershipPlanId) throw new DomainError('MEMBERSHIP_PLAN_UNAVAILABLE');
     const plan = await tx.membershipPlan.findUniqueOrThrow({ where: { id: payment.membershipPlanId } });
-    const tz = await this.catalog.defaultTimezone();
-    const startsAt = this.clock.now();
     return this.createMembership(tx, {
       clientId: payment.clientId,
       plan,
-      startsAt,
-      expiresAt: computeMembershipExpiry(startsAt, plan.validityDays, tz),
+      startsAt: this.clock.now(),
+      validityDays: plan.validityDays,
       visits: plan.visits,
       price: payment.amount,
       paymentId: payment.id,
@@ -142,7 +149,6 @@ export class MembershipsService {
   }
 
   async grant(dto: GrantMembershipDto, actor: AuthUser): Promise<MembershipDetailDto> {
-    const tz = await this.catalog.defaultTimezone();
     const membership = await this.prisma.transaction(async (tx) => {
       const plan = await tx.membershipPlan.findUnique({ where: { id: dto.planId } });
       if (!plan) throw notFound('Plan');
@@ -153,7 +159,7 @@ export class MembershipsService {
         clientId: client.id,
         plan,
         startsAt,
-        expiresAt: computeMembershipExpiry(startsAt, dto.validityDays ?? plan.validityDays, tz),
+        validityDays: dto.validityDays ?? plan.validityDays,
         visits: dto.visits ?? plan.visits,
         price: 0,
         paymentId: null,
@@ -167,7 +173,7 @@ export class MembershipsService {
           action: 'membership.grant',
           entityType: 'Membership',
           entityId: created.id,
-          newValue: { planName: plan.name, visits: created.visitsTotal, expiresAt: created.expiresAt },
+          newValue: { planName: plan.name, visits: created.visitsTotal, validityDays: created.validityDays },
           reason: dto.reason,
         },
         tx,
@@ -179,7 +185,7 @@ export class MembershipsService {
   }
 
   /**
-   * Activates the membership a gift certificate stands for, starting today. The price
+   * Creates the membership a gift certificate stands for. The price
    * was taken when the certificate was sold, so the membership carries none.
    */
   async activateFromGift(
@@ -187,13 +193,11 @@ export class MembershipsService {
     input: { clientId: string; planId: string; visits: number; validityDays: number; code: string; actorUserId: string | null },
   ): Promise<Membership> {
     const plan = await tx.membershipPlan.findUniqueOrThrow({ where: { id: input.planId } });
-    const tz = await this.catalog.defaultTimezone();
-    const startsAt = this.clock.now();
     return this.createMembership(tx, {
       clientId: input.clientId,
       plan,
-      startsAt,
-      expiresAt: computeMembershipExpiry(startsAt, input.validityDays, tz),
+      startsAt: this.clock.now(),
+      validityDays: input.validityDays,
       visits: input.visits,
       price: 0,
       paymentId: null,
@@ -215,7 +219,7 @@ export class MembershipsService {
       plan: { id: string; name: string; programId: string };
       planName: string;
       startsAt: Date;
-      expiresAt: Date;
+      validity: ImportedValidity;
       visitsTotal: number;
       visitsRemaining: number;
       price: number;
@@ -228,7 +232,7 @@ export class MembershipsService {
       clientId: input.clientId,
       plan: { ...input.plan, name: input.planName },
       startsAt: input.startsAt,
-      expiresAt: input.expiresAt,
+      ...input.validity,
       visits: input.visitsRemaining,
       visitsTotal: Math.max(input.visitsTotal, input.visitsRemaining),
       price: input.price,
@@ -248,7 +252,7 @@ export class MembershipsService {
   async syncExternal(
     tx: Tx,
     membershipId: string,
-    target: { visitsRemaining: number; expiresAt: Date; reason: string; actorUserId: string },
+    target: { visitsRemaining: number; /** Left out = unchanged */ validity?: ImportedValidity; reason: string; actorUserId: string },
     dryRun: boolean,
   ): Promise<'updated' | 'unchanged' | null> {
     const m = await this.lockedMembership(tx, membershipId);
@@ -260,7 +264,10 @@ export class MembershipsService {
     // Upcoming imported bookings already hold their visit here; the other system deducts it on arrival.
     const delta = target.visitsRemaining - bookings.length - m.visitsRemaining;
     if (m.visitsRemaining + delta < 0) return null;
-    const expiryChanged = m.expiresAt.getTime() !== target.expiresAt.getTime();
+    const { validity } = target;
+    // While both count from the first session the date comes from the bookings here.
+    const expiryChanged =
+      !!validity && (validity.validityDays !== m.validityDays || (validity.validityDays === null && m.expiresAt.getTime() !== validity.expiresAt.getTime()));
     if (!delta && !expiryChanged) return 'unchanged';
     if (dryRun) return 'updated';
     if (delta) {
@@ -268,8 +275,12 @@ export class MembershipsService {
     }
     await tx.membership.update({
       where: { id: membershipId },
-      data: { expiresAt: target.expiresAt, originalExpiresAt: target.expiresAt, visitsTotal: Math.max(m.visitsTotal, target.visitsRemaining) },
+      data: {
+        ...(expiryChanged && { ...validity, originalExpiresAt: validity.expiresAt }),
+        visitsTotal: Math.max(m.visitsTotal, target.visitsRemaining),
+      },
     });
+    await this.ledger.syncValidity(tx, membershipId);
     return 'updated';
   }
 
@@ -279,7 +290,10 @@ export class MembershipsService {
       clientId: string;
       plan: { id: string; name: string; programId: string };
       startsAt: Date;
-      expiresAt: Date;
+      /** Counted from the first session; null together with a fixed `expiresAt` */
+      validityDays: number | null;
+      expiresAt?: Date;
+      firstSessionAt?: Date | null;
       visits: number;
       price: number;
       paymentId: string | null;
@@ -293,6 +307,7 @@ export class MembershipsService {
     },
   ): Promise<Membership> {
     const previous = await tx.membership.count({ where: { clientId: input.clientId, programId: input.plan.programId } });
+    const expiresAt = input.expiresAt ?? NOT_STARTED_EXPIRY;
     const membership = await tx.membership.create({
       data: {
         clientId: input.clientId,
@@ -303,8 +318,10 @@ export class MembershipsService {
         visitsRemaining: 0,
         price: input.price,
         startsAt: input.startsAt,
-        expiresAt: input.expiresAt,
-        originalExpiresAt: input.expiresAt,
+        validityDays: input.validityDays,
+        firstSessionAt: input.firstSessionAt,
+        expiresAt,
+        originalExpiresAt: expiresAt,
         paymentId: input.paymentId,
         isRenewal: previous > 0,
         activatedById: input.actorUserId,
@@ -325,7 +342,7 @@ export class MembershipsService {
         clientId: input.clientId,
         type: 'membership.activated',
         title: `${input.plan.name} membership activated (${input.visits} visits)`,
-        data: { membershipId: membership.id, expiresAt: input.expiresAt.toISOString() },
+        data: { membershipId: membership.id, validityDays: input.validityDays, expiresAt: hasStarted(membership) ? expiresAt.toISOString() : null },
         actorId: input.actorUserId,
       },
     });
@@ -351,8 +368,10 @@ export class MembershipsService {
       if (m.status === 'CANCELLED') throw new DomainError('MEMBERSHIP_NOT_ACTIVE');
       // An expired membership gets its days from today, not from a date that has passed.
       const now = this.clock.now();
-      const newExpiry = extendExpiry(m.expiresAt > now ? m.expiresAt : now, days, tz);
-      await this.changeExpiry(tx, m, newExpiry, reason, actor, `Extended by ${days} day(s)`);
+      const running = m.expiresAt > now && m.status === 'ACTIVE';
+      const newExpiry = hasStarted(m) ? extendExpiry(running ? m.expiresAt : now, days, tz) : m.expiresAt;
+      const validityDays = running && m.validityDays !== null ? m.validityDays + days : null;
+      await this.changeExpiry(tx, m, newExpiry, validityDays, reason, actor, `Extended by ${days} day(s)`);
     });
     return this.detailById(id);
   }
@@ -364,17 +383,23 @@ export class MembershipsService {
       if (m.status === 'CANCELLED') throw new DomainError('MEMBERSHIP_NOT_ACTIVE');
       const newExpiry = zoned(localToUtc(expiresOn, '00:00', tz), tz).endOf('day').toJSDate();
       if (newExpiry <= m.startsAt) throw new DomainError('VALIDATION_FAILED', { message: 'Expiry must be after the start date.' });
-      await this.changeExpiry(tx, m, newExpiry, reason, actor, `Expiry changed to ${expiresOn}`);
+      await this.changeExpiry(tx, m, newExpiry, null, reason, actor, `Expiry changed to ${expiresOn}`);
     });
     return this.detailById(id);
   }
 
-  private async changeExpiry(tx: Tx, m: Membership, newExpiry: Date, reason: string, actor: AuthUser, label: string) {
+  /** `validityDays` null fixes the date: bookings no longer move it. */
+  private async changeExpiry(tx: Tx, m: Membership, newExpiry: Date, validityDays: number | null, reason: string, actor: AuthUser, label: string) {
     const now = this.clock.now();
+    const before = hasStarted(m) ? m.expiresAt : null;
+    const after = hasStarted({ expiresAt: newExpiry }) ? newExpiry : null;
     await tx.membership.update({
       where: { id: m.id },
       data: {
         expiresAt: newExpiry,
+        // Nothing to compare with when the date is the first one this membership gets.
+        ...(!before && { originalExpiresAt: newExpiry }),
+        validityDays,
         // Extending an expired membership re-activates it; shortening into the past expires it.
         status: newExpiry > now ? 'ACTIVE' : 'EXPIRED',
       },
@@ -385,8 +410,8 @@ export class MembershipsService {
       delta: 0,
       reason: `${label}: ${reason}`,
       createdById: actor.id,
-      expiresAtBefore: m.expiresAt,
-      expiresAtAfter: newExpiry,
+      expiresAtBefore: before,
+      expiresAtAfter: after,
     });
     await this.audit.log(
       {
@@ -394,8 +419,8 @@ export class MembershipsService {
         action: 'membership.expiry_change',
         entityType: 'Membership',
         entityId: m.id,
-        oldValue: { expiresAt: m.expiresAt, status: m.status },
-        newValue: { expiresAt: newExpiry },
+        oldValue: { expiresAt: before, validityDays: m.validityDays, status: m.status },
+        newValue: { expiresAt: after, validityDays },
         reason,
       },
       tx,
@@ -453,6 +478,8 @@ export class MembershipsService {
       if (booking.status === 'BOOKED') {
         throw new DomainError('CONFLICT', { message: 'Cancel the booking without penalty instead.' });
       }
+      // Before the ledger entry, which recounts the validity from the visits that were used.
+      await tx.booking.update({ where: { id: bookingId }, data: { visitReturned: true } });
       await this.ledger.post(tx, {
         membershipId: booking.membershipId,
         type: 'ADMIN_RETURN',
@@ -461,7 +488,6 @@ export class MembershipsService {
         reason,
         createdById: actor.id,
       });
-      await tx.booking.update({ where: { id: bookingId }, data: { visitReturned: true } });
       await this.audit.log(
         {
           actor,
@@ -543,6 +569,7 @@ export class MembershipsService {
       usage.set(s.membershipId, u);
     }
     return rows.map((m) => {
+      const started = hasStarted(m);
       const u = usage.get(m.id) ?? { credited: m.visitsTotal, used: m.visitsTotal - m.visitsRemaining };
       return {
         id: m.id,
@@ -558,10 +585,12 @@ export class MembershipsService {
         price: m.price,
         currency: 'KZT',
         startsAt: m.startsAt,
-        expiresAt: m.expiresAt,
-        originalExpiresAt: m.originalExpiresAt,
-        expiresOn: localDate(m.expiresAt, tz),
-        daysLeft: daysBetweenLocal(now, m.expiresAt, tz),
+        validityDays: m.validityDays,
+        firstSessionAt: m.firstSessionAt,
+        expiresAt: started ? m.expiresAt : null,
+        originalExpiresAt: started ? m.originalExpiresAt : null,
+        expiresOn: started ? localDate(m.expiresAt, tz) : null,
+        daysLeft: started ? daysBetweenLocal(now, m.expiresAt, tz) : null,
         isRenewal: m.isRenewal,
         paymentId: m.paymentId,
         cancelReason: m.cancelReason,

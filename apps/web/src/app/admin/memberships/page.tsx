@@ -16,9 +16,10 @@ import type { S } from '@/lib/api/types';
 import { adminKeys, useAdminGroupTypes, useAdminPlans, useUrlState } from '@/lib/admin-queries';
 import { useCan } from '@/lib/auth';
 import { fmt } from '@/lib/format';
-import { CATEGORY_LABELS, cn } from '@/lib/utils';
+import { CATEGORY_LABELS, cn, membershipBadge } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
 import { moneyMessages } from '@/lib/i18n/messages/admin/money';
+import { membershipMessages } from '@/lib/i18n/messages/membership';
 
 type Row = S<'AdminMembershipRowDto'>;
 type Plan = S<'MembershipPlanDto'>;
@@ -62,6 +63,7 @@ function Memberships() {
 
 function MembershipList() {
   const tr = useT(moneyMessages);
+  const tm = useT(membershipMessages);
   const url = useUrlState();
   const { data: plans } = useAdminPlans();
   const page = Number(url.get('page', '1'));
@@ -103,13 +105,13 @@ function MembershipList() {
       key: 'expires',
       header: tr.validUntil,
       cell: (m) => (
-        <span className={cn('text-sm', m.daysLeft <= 7 && m.status === 'ACTIVE' && 'font-semibold text-warning-700')}>
-          {fmt.date(m.expiresAt)}
-          {m.status === 'ACTIVE' && <span className="block text-xs text-muted">{tr.daysLeftN(m.daysLeft)}</span>}
+        <span className={cn('text-sm', m.daysLeft !== null && m.daysLeft <= 7 && m.status === 'ACTIVE' && 'font-semibold text-warning-700')}>
+          {m.expiresAt ? fmt.date(m.expiresAt) : tm.fromFirstSession(m.validityDays ?? 0)}
+          {m.status === 'ACTIVE' && m.daysLeft !== null && <span className="block text-xs text-muted">{tr.daysLeftN(m.daysLeft)}</span>}
         </span>
       ),
     },
-    { key: 'status', header: tr.status, hideOnMobile: true, cell: (m) => <StatusBadge status={m.status} /> },
+    { key: 'status', header: tr.status, hideOnMobile: true, cell: (m) => <StatusBadge status={membershipBadge(m)} /> },
   ];
   return (
     <div className="space-y-4">

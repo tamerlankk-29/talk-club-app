@@ -805,6 +805,11 @@ model Membership {
   /// Cache of SUM(membership_transactions.delta). Written only by MembershipLedgerService.
   visitsRemaining   Int              @map("visits_remaining")
   startsAt          DateTime         @map("starts_at") @db.Timestamptz(3)
+  /// Days counted from the first session. NULL = the expiry date is fixed (set by staff or imported).
+  validityDays      Int?             @map("validity_days")
+  /// Session the validity is counted from; NULL until there is one. Written by MembershipLedgerService.
+  firstSessionAt    DateTime?        @map("first_session_at") @db.Timestamptz(3)
+  /// NOT_STARTED_EXPIRY (membership-rules.ts) until the first session.
   expiresAt         DateTime         @map("expires_at") @db.Timestamptz(3)
   originalExpiresAt DateTime         @map("original_expires_at") @db.Timestamptz(3)
   paymentId         String?          @unique @map("payment_id") @db.Uuid

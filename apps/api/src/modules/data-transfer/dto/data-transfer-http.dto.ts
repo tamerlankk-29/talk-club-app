@@ -24,7 +24,7 @@ export class ImportQueryDto {
   @IsBoolean()
   dryRun?: boolean;
 
-  /** Memberships only, when the file has no expiry date: how many days they last from the sale */
+  /** Memberships only, when the file has no expiry date: how many days they last from the first visit */
   @IsOptional()
   @Type(() => Number)
   @IsInt()

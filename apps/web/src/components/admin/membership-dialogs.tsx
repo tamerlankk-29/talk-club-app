@@ -12,9 +12,10 @@ import type { S } from '@/lib/api/types';
 import { useAdminPlans } from '@/lib/admin-queries';
 import { useCan } from '@/lib/auth';
 import { clubNow, fmt } from '@/lib/format';
-import { cn } from '@/lib/utils';
+import { cn, membershipBadge } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
 import { moneyMessages } from '@/lib/i18n/messages/admin/money';
+import { membershipMessages } from '@/lib/i18n/messages/membership';
 
 type Membership = S<'MembershipDto'>;
 export type MembershipAction = 'extend' | 'expiry' | 'adjust' | 'cancel';
@@ -106,9 +107,10 @@ export function GrantMembershipDrawer({ open, onOpenChange, clientId, clientName
 /** Extend, change expiry, adjust visits or cancel — every change needs a reason (ledger + audit log). */
 export function MembershipActionDialog({ membership, action, open, onOpenChange }: { membership: Membership; action: MembershipAction; open: boolean; onOpenChange: (o: boolean) => void }) {
   const tr = useT(moneyMessages);
+  const tm = useT(membershipMessages);
   const invalidate = useInvalidateMemberships();
   const [days, setDays] = useState('7');
-  const [expiresOn, setExpiresOn] = useState(membership.expiresOn);
+  const [expiresOn, setExpiresOn] = useState(membership.expiresOn ?? '');
   const [delta, setDelta] = useState('1');
   const [reason, setReason] = useState('');
   const id = membership.id;
@@ -138,13 +140,13 @@ export function MembershipActionDialog({ membership, action, open, onOpenChange 
     adjust: tr.adjustVisits,
     cancel: tr.cancelMembershipQ,
   };
-  const invalid = reason.trim().length < 3 || (action === 'adjust' && (!Number(delta) || membership.visitsRemaining + Number(delta) < 0)) || (action === 'extend' && !(Number(days) > 0));
+  const invalid = reason.trim().length < 3 || (action === 'adjust' && (!Number(delta) || membership.visitsRemaining + Number(delta) < 0)) || (action === 'extend' && !(Number(days) > 0)) || (action === 'expiry' && !expiresOn);
   return (
     <Modal
       open={open}
       onOpenChange={onOpenChange}
       title={titles[action]}
-      description={tr.membershipSummary(membership.planName, membership.visitsRemaining, fmt.date(membership.expiresAt))}
+      description={membership.expiresAt ? tr.membershipSummary(membership.planName, membership.visitsRemaining, fmt.date(membership.expiresAt)) : `${membership.planName} · ${tm.fromFirstSession(membership.validityDays ?? 0)}`}
       size="sm"
       footer={
         <>
@@ -186,6 +188,7 @@ export function MembershipActionDialog({ membership, action, open, onOpenChange 
 /** Membership detail with the full visit ledger and the correction actions. */
 export function MembershipDrawer({ membershipId, open, onOpenChange }: { membershipId: string | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const tr = useT(moneyMessages);
+  const tm = useT(membershipMessages);
   const canManage = useCan('memberships.manage');
   const [action, setAction] = useState<MembershipAction | null>(null);
   const { data } = useQuery({
@@ -196,7 +199,7 @@ export function MembershipDrawer({ membershipId, open, onOpenChange }: { members
   const expired = data?.status === 'EXPIRED';
   const active = data && (data.status === 'ACTIVE' || data.status === 'NOT_STARTED' || data.status === 'USED_UP');
   return (
-    <Drawer open={open} onOpenChange={onOpenChange} title={data ? data.planName : tr.membership} description={data ? `${fmt.date(data.startsAt)} – ${fmt.date(data.expiresAt)}` : undefined} width="lg">
+    <Drawer open={open} onOpenChange={onOpenChange} title={data ? data.planName : tr.membership} description={!data ? undefined : data.expiresAt ? `${fmt.date(data.firstSessionAt ?? data.startsAt)} – ${fmt.date(data.expiresAt)}` : tm.fromFirstSession(data.validityDays ?? 0)} width="lg">
       {!data ? (
         <Skeleton className="h-64 w-full" />
       ) : (
@@ -211,12 +214,12 @@ export function MembershipDrawer({ membershipId, open, onOpenChange }: { members
               <p className="text-xs text-muted">{tr.used}</p>
             </div>
             <div className="rounded-2xl bg-canvas p-3">
-              <p className="font-display text-2xl font-semibold">{Math.max(0, data.daysLeft)}</p>
+              <p className="font-display text-2xl font-semibold">{data.daysLeft === null ? '—' : Math.max(0, data.daysLeft)}</p>
               <p className="text-xs text-muted">{tr.daysLeft}</p>
             </div>
           </div>
           <div className="flex items-center justify-between">
-            <StatusBadge status={data.status} />
+            <StatusBadge status={membershipBadge(data)} />
             <span className="text-sm text-muted">
               {fmt.money(data.price)} · {tr.visitsCreditedN(data.visitsCredited)}
             </span>
