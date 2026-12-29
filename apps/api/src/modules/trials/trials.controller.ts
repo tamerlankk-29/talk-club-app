@@ -50,7 +50,7 @@ export class TrialsController {
   @Post('admin/trials/:id/schedule')
   @HttpCode(200)
   @RequirePermissions('trials.manage', 'bookings.manage')
-  @ApiOperation({ summary: 'Assign the trial to a session (creates the client profile and a pending 1,500 KZT payment)' })
+  @ApiOperation({ summary: 'Assign the trial to a session (creates the client profile and a pending payment at the trial price)' })
   schedule(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ScheduleTrialDto, @CurrentUser() user: AuthUser): Promise<TrialDto> {
     return this.trials.schedule(id, dto.sessionId, user, dto.overrideCapacity);
   }

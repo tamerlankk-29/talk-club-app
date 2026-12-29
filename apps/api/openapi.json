@@ -9781,7 +9781,7 @@
             "bearer": []
           }
         ],
-        "summary": "Assign the trial to a session (creates the client profile and a pending 1,500 KZT payment)",
+        "summary": "Assign the trial to a session (creates the client profile and a pending payment at the trial price)",
         "tags": [
           "Trials"
         ]

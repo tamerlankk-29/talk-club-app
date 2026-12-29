@@ -65,6 +65,6 @@ By paying for a membership you accept this offer.
 3. **Booking and cancellation.** Visits are reserved when booking in the app. Cancellation before 20:00 on the day before the session returns the visit; later cancellations and no-shows use it.
 4. **Price and payment.** Prices are shown in the app in tenge (KZT). The membership is activated after the payment is confirmed.
 5. **Extensions and refunds.** In exceptional cases (illness, family emergency) Talk Club may extend a membership. Refunds are handled individually according to the law.
-6. **Trial session.** A trial session costs 1,500 KZT.
+6. **Trial session.** A trial session costs 2,000 KZT.
 
 Talk Club, Almaty, Zheltoksan 118, offices 314–316.`;
