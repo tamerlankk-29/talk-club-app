@@ -1,6 +1,6 @@
 import { ApiBody, ApiConsumes, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsDateString, IsIn, IsOptional } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsOptional, Matches } from 'class-validator';
 
 export class ExportQueryDto {
   @ApiPropertyOptional({ enum: ['csv', 'xlsx'] })
@@ -23,6 +23,12 @@ export class ImportQueryDto {
   @Transform(({ value }) => value === 'true' || value === true)
   @IsBoolean()
   dryRun?: boolean;
+
+  /** Memberships only: the last day (yyyy-MM-dd) of those whose expiry date is not in the file */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
+  validUntil?: string;
 }
 
 export class ImportErrorDto {

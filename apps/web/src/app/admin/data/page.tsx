@@ -130,6 +130,7 @@ function ImportPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('clients');
   const [file, setFile] = useState<File | null>(null);
+  const [validUntil, setValidUntil] = useState('');
   const [result, setResult] = useState<S<'ImportResultDto'> | null>(null);
   const [busy, setBusy] = useState(false);
   const history = useQuery({ queryKey: ['admin', 'imports'], queryFn: () => call(api.GET('/api/admin/imports')) });
@@ -137,7 +138,10 @@ function ImportPanel() {
     if (!file) return;
     setBusy(true);
     try {
-      const r = await uploadFile<S<'ImportResultDto'>>(`/api/admin/imports/${kind}?dryRun=${dryRun}`, file);
+      const r = await uploadFile<S<'ImportResultDto'>>(
+        `/api/admin/imports/${kind}?dryRun=${dryRun}${kind === 'altegio-memberships' && validUntil ? `&validUntil=${validUntil}` : ''}`,
+        file,
+      );
       setResult(r);
       await qc.invalidateQueries({ queryKey: ['admin', 'imports'] });
       if (!dryRun) {
@@ -171,6 +175,19 @@ function ImportPanel() {
               ))}
             </Select>
           </Field>
+          {kind === 'altegio-memberships' && (
+            <Field label={tr.validUntil} htmlFor="im-valid" hint={tr.validUntilHint}>
+              <Input
+                id="im-valid"
+                type="date"
+                value={validUntil}
+                onChange={(e) => {
+                  setValidUntil(e.target.value);
+                  setResult(null);
+                }}
+              />
+            </Field>
+          )}
           <div className="flex items-center gap-3">
             <Button variant="outline" leftIcon={<Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>
               {tr.chooseFile}
@@ -179,7 +196,7 @@ function ImportPanel() {
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               hidden
               onChange={(e) => {
                 setFile(e.target.files?.[0] ?? null);

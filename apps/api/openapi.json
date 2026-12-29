@@ -12486,6 +12486,16 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "validUntil",
+            "required": false,
+            "in": "query",
+            "description": "Memberships only: the last day (yyyy-MM-dd) of those whose expiry date is not in the file",
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -12527,7 +12537,7 @@
             "bearer": []
           }
         ],
-        "summary": "Import clients (CSV/XLSX) or Altegio clients / memberships / visits and upcoming bookings / payments",
+        "summary": "Import clients (CSV/XLSX/XLS) or Altegio clients / memberships / visits and upcoming bookings / payments",
         "tags": [
           "Admin · Import & export"
         ]

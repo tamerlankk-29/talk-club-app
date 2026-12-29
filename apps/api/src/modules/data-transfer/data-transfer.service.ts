@@ -28,7 +28,7 @@ import {
   visitsInName,
 } from './import-parsing';
 import { IMPORT_TEXTS, ImportTexts } from './import-texts';
-import { CsvColumn, hasColumn, pick, readTable, Row, splitColumns, toCsv, toXlsx } from './tabular';
+import { CsvColumn, hasColumn, pick, readTable, Row, splitColumns, Table, toCsv, toXlsx } from './tabular';
 
 export const EXPORT_DATASETS = ['clients', 'attendance', 'payments', 'memberships', 'bookings', 'leads', 'revenue'] as const;
 export type ExportDataset = (typeof EXPORT_DATASETS)[number];
@@ -59,9 +59,13 @@ interface ImportRun {
   now: Date;
   t: ImportTexts;
   /** Totals shown under the result */
-  counts: { inactive: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
+  counts: { inactive: number; sharedExpiry: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
   /** One-off remarks (new teacher, matched plan) */
   remarks: Set<string>;
+  /** Last day of memberships without an expiry date in the file */
+  validUntil: DateTime | null;
+  /** Usual number of visits by membership type */
+  visitsByType: Map<string, number>;
   newSessions: Set<string>;
   /** Start times in the file by teacher name as written. */
   starts: Map<string, Set<number>>;
@@ -75,12 +79,16 @@ interface ImportRun {
 
 const IMPORT_REASON = 'Imported from Altegio';
 const MIN_UPCOMING_MINUTES = 30;
+const LOOKS_LIKE_PHONE = /^\+?[\d\s()-]{10,}$/;
 const NOT_CUSTOMER_YET = ['NEW_LEAD', 'CONTACTED', 'INTERESTED', 'TRIAL_BOOKED', 'TRIAL_ATTENDED'];
+
+/** Where the number of write-offs goes when the file lists them one by one. */
+const WRITE_OFFS = 'Списано';
 
 const A = {
   firstName: ['first_name', 'firstname', 'Имя', 'First name', 'name', 'Name', 'Клиент', 'Client', 'ФИО', 'Full name', 'Имя клиента', 'Client name', 'Владелец', 'Покупатель', 'Owner', 'Buyer'],
   lastName: ['last_name', 'lastname', 'Фамилия', 'Last name', 'Surname'],
-  phone: ['phone', 'Телефон', 'Phone number', 'Номер телефона', 'Мобильный', 'mobile', 'client phone', 'Телефон клиента', 'Телефон владельца', 'Телефон покупателя', 'Owner phone', 'Buyer phone'],
+  phone: ['phone', 'Телефон', 'Сотовый', 'Phone number', 'Номер телефона', 'Мобильный', 'mobile', 'client phone', 'Телефон клиента', 'Телефон владельца', 'Телефон покупателя', 'Owner phone', 'Buyer phone'],
   email: ['email', 'E-mail', 'Почта', 'Email address'],
   birthDate: ['birth_date', 'birthday', 'Дата рождения', 'Birth date', 'День рождения'],
   notes: ['notes', 'comment', 'Комментарий', 'Примечание', 'Comments'],
@@ -89,9 +97,9 @@ const A = {
   source: ['source', 'Источник', 'Lead source'],
   tags: ['tags', 'Категории', 'Метки', 'labels', 'Теги'],
   lastVisit: ['last_visit', 'Последний визит', 'Last visit', 'Дата последнего визита'],
-  visits: ['visits', 'Визиты', 'Кол-во визитов', 'Visit count', 'Количество визитов'],
-  spent: ['spent', 'Потрачено', 'Сумма', 'Total spent', 'Оплачено'],
-  marketing: ['marketing_consent', 'Согласие на рассылку', 'marketing'],
+  visits: ['visits', 'Визиты', 'Кол-во визитов', 'Visit count', 'Количество визитов', 'Количество посещений'],
+  spent: ['spent', 'Потрачено', 'Сумма', 'Total spent', 'Оплачено', 'Потратил', 'Оплатил'],
+  marketing: ['marketing_consent', 'Согласие на рассылку', 'Согласен на получение рассылок', 'marketing'],
   date: ['date', 'Дата', 'Дата визита', 'Visit date', 'Дата и время', 'Дата записи', 'Дата сеанса', 'Date and time', 'Appointment date', 'Дата оплаты', 'Payment date'],
   time: ['time', 'Время', 'Start time', 'Время начала', 'Время визита', 'Время записи', 'Начало'],
   deleted: ['Удалена', 'Удалён', 'Удалено', 'Запись удалена', 'deleted'],
@@ -104,9 +112,10 @@ const A = {
   description: ['description', 'Назначение', 'Товар', 'Product', 'Абонемент'],
   membershipNumber: ['Номер абонемента', '№ абонемента', 'Код абонемента', 'Membership number', 'Membership code', 'Номер', '№', 'Код', 'number', 'code'],
   membershipName: ['Тип абонемента', 'Название абонемента', 'Вид абонемента', 'Абонемент', 'Membership type', 'Membership', 'Тип', 'Название', 'type', 'title'],
-  balance: ['Остаток', 'Баланс', 'Остаток посещений', 'Остаток визитов', 'Остаток занятий', 'Остаток услуг', 'Осталось', 'Осталось посещений', 'Осталось визитов', 'Осталось занятий', 'Текущий баланс', 'Balance', 'Current balance', 'Remaining', 'Visits left', 'Visits remaining'],
+  balance: ['Остаток', 'Баланс', 'Текущий остаток по абонементу', 'Текущий остаток', 'Остаток посещений', 'Остаток визитов', 'Остаток занятий', 'Остаток услуг', 'Осталось', 'Осталось посещений', 'Осталось визитов', 'Осталось занятий', 'Текущий баланс', 'Balance', 'Current balance', 'Remaining', 'Visits left', 'Visits remaining'],
   visitsTotal: ['Всего посещений', 'Количество посещений', 'Количество занятий', 'Посещений', 'Номинал', 'Total visits', 'Visits total'],
-  visitsUsed: ['Использовано', 'Использовано посещений', 'Списано', 'Used', 'Visits used'],
+  visitsUsed: ['Использовано', 'Использовано посещений', WRITE_OFFS, 'Used', 'Visits used'],
+  writtenOffAt: ['Дата списания', 'Write-off date'],
   validity: ['Действует до', 'Срок действия', 'Срок действия до', 'Действителен до', 'Годен до', 'Дата окончания', 'Дата окончания действия', 'Окончание', 'Истекает', 'Valid until', 'Valid till', 'Validity', 'Validity period', 'Expires', 'Expiration date', 'Expiry date', 'End date'],
   activatedAt: ['Дата активации', 'Активирован', 'Дата начала', 'Дата начала действия', 'Activation date', 'Activated', 'Start date'],
   soldAt: ['Дата продажи', 'Дата покупки', 'Продан', 'Дата и время продажи', 'Sale date', 'Date of sale', 'Sold', 'Purchase date', 'Дата'],
@@ -120,8 +129,9 @@ const COLUMNS: Record<ImportKind, { reads: string[][]; needs: Array<[keyof Impor
   clients: { reads: CLIENT_COLUMNS, needs: [['name', [A.firstName]], ['phone', [A.phone, A.email]]] },
   'altegio-clients': { reads: [...CLIENT_COLUMNS, A.visits, A.spent], needs: [['name', [A.firstName]], ['phone', [A.phone, A.email]]] },
   'altegio-memberships': {
-    reads: [A.firstName, A.phone, A.membershipNumber, A.membershipName, A.balance, A.visitsTotal, A.visitsUsed, A.validity, A.activatedAt, A.soldAt, A.cost, A.status],
-    needs: [['phone', [A.phone]], ['balance', [A.balance, A.visitsUsed]], ['expiry', [A.validity]]],
+    reads: [A.firstName, A.phone, A.membershipNumber, A.membershipName, A.balance, A.visitsTotal, A.visitsUsed, A.writtenOffAt, A.validity, A.activatedAt, A.soldAt, A.cost, A.status],
+    // The Altegio report has the phone number in the column "Клиент".
+    needs: [['phone', [A.phone, A.firstName]], ['balance', [A.balance, A.visitsUsed]], ['expiry', [A.validity]]],
   },
   'altegio-visits': {
     reads: [A.firstName, A.phone, A.date, A.time, A.staff, A.service, A.status, A.duration, A.deleted],
@@ -320,15 +330,20 @@ export class DataTransferService {
 
   // ═════════════════ Imports ═════════════════
 
-  async import(kind: ImportKind, file: { buffer: Buffer; originalname: string }, dryRun: boolean, actor: AuthUser): Promise<ImportResult> {
+  /** `validUntil` (yyyy-MM-dd) is the last day of memberships whose expiry date is not in the file. */
+  async import(kind: ImportKind, file: { buffer: Buffer; originalname: string }, dryRun: boolean, actor: AuthUser, validUntil?: string): Promise<ImportResult> {
     const t = IMPORT_TEXTS[requestLocale()];
     const spec = COLUMNS[kind];
     const reads = spec.reads.flat();
     const table = await readTable(file.buffer, file.originalname, reads);
-    const { rows } = table;
+    const rows = kind === 'altegio-memberships' ? this.groupWriteOffs(table.rows) : table.rows;
     if (!rows.length) throw new DomainError('IMPORT_INVALID_FILE', { message: 'The file has no data rows.' });
     if (rows.length > 20_000) throw new DomainError('IMPORT_INVALID_FILE', { message: 'Please split files larger than 20,000 rows.' });
-    const missing = spec.needs.filter(([, options]) => !hasColumn(table.columns, options.flat())).map(([name]) => t.column[name]);
+    const tz = await this.catalog.defaultTimezone();
+    const lastDay = validUntil ? DateTime.fromISO(validUntil, { zone: tz }).endOf('day') : null;
+    if (lastDay && lastDay.toJSDate() <= this.clock.now()) throw new DomainError('IMPORT_INVALID_FILE', { message: t.validUntilPast });
+    const missing = spec.needs.filter(([name, options]) => !(name === 'expiry' && lastDay) && !hasColumn(table.columns, options.flat())).map(([name]) => t.column[name]);
+    if (missing.length === 1 && missing[0] === t.column.expiry) throw new DomainError('IMPORT_INVALID_FILE', { message: t.expiryNeeded });
     if (missing.length) {
       throw new DomainError('IMPORT_INVALID_FILE', { message: t.missingColumns(missing.join(', '), table.columns.slice(0, 40).join(', ')) });
     }
@@ -336,12 +351,14 @@ export class DataTransferService {
       data: { source: kind, fileName: file.originalname, dryRun, totalRows: rows.length, createdById: actor.id },
     });
     const run: ImportRun = {
-      tz: await this.catalog.defaultTimezone(),
+      tz,
+      validUntil: lastDay,
+      visitsByType: kind === 'altegio-memberships' ? this.usualVisits(rows.map((r) => r.data)) : new Map(),
       dryRun,
       actorId: actor.id,
       now: this.clock.now(),
       t,
-      counts: { inactive: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
+      counts: { inactive: 0, sharedExpiry: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
       remarks: new Set(),
       newSessions: new Set(),
       starts: new Map(),
@@ -376,6 +393,7 @@ export class DataTransferService {
     const { counts } = run;
     result.notes = [
       ...run.remarks,
+      ...(counts.sharedExpiry && lastDay ? [t.sharedExpiry(counts.sharedExpiry, lastDay.toFormat('dd.MM.yyyy'))] : []),
       ...(counts.inactive ? [t.inactiveMemberships(counts.inactive)] : []),
       ...(counts.futureWithVisit ? [t.futureWithVisit(counts.futureWithVisit)] : []),
       ...(counts.futureFree ? [t.futureWithoutMembership(counts.futureFree)] : []),
@@ -425,7 +443,7 @@ export class DataTransferService {
       lastName = rest.join(' ');
     }
     const rawPhone = pick(row, A.phone);
-    const phone = rawPhone ? normalizePhone(rawPhone) : null;
+    const phone = rawPhone ? this.readPhone(rawPhone) : null;
     const email = pick(row, A.email).toLowerCase() || null;
     if (!firstName) throw new RowError(t.missingName);
     if (rawPhone && !phone) throw new RowError(t.invalidPhone(rawPhone));
@@ -456,7 +474,8 @@ export class DataTransferService {
 
     const existing =
       (phone ? await this.prisma.client.findUnique({ where: { phone } }) : null) ??
-      (email ? await this.prisma.client.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } }) : null);
+      // Friends and families share an email: with two different phone numbers they are two people.
+      (email ? await this.prisma.client.findFirst({ where: { email: { equals: email, mode: 'insensitive' }, ...(phone ? { phone: null } : {}) } }) : null);
     if (dryRun) return existing ? 'updated' : 'created';
 
     const client = existing
@@ -514,10 +533,16 @@ export class DataTransferService {
     }
   }
 
+  /** Altegio writes numbers of other countries without the leading "+". */
+  private readPhone(raw: string): string | null {
+    return normalizePhone(raw) ?? (/^\d{11,15}$/.test(raw.trim()) ? normalizePhone(`+${raw.trim()}`) : null);
+  }
+
   private phoneOf(row: Row, run: ImportRun): string {
-    const raw = pick(row, A.phone);
+    const client = pick(row, A.firstName);
+    const raw = pick(row, A.phone) || (LOOKS_LIKE_PHONE.test(client) ? client : '');
     if (!raw) throw new RowError(run.t.missingPhone);
-    const phone = normalizePhone(raw);
+    const phone = this.readPhone(raw);
     if (!phone) throw new RowError(run.t.invalidPhone(raw));
     return phone;
   }
@@ -525,7 +550,8 @@ export class DataTransferService {
   private async clientByPhone(phone: string, row: Row): Promise<Client> {
     const existing = await this.prisma.client.findUnique({ where: { phone } });
     if (existing) return existing;
-    const [first, ...rest] = (pick(row, A.firstName) || 'Imported client').split(/\s+/);
+    const name = pick(row, A.firstName);
+    const [first, ...rest] = (name && !LOOKS_LIKE_PHONE.test(name) ? name : 'Imported client').split(/\s+/);
     const client = await this.prisma.client.create({ data: { firstName: first, lastName: rest.join(' ') || null, phone, externalRef: 'altegio' } });
     await this.pipeline.ensureLead(client.id);
     return client;
@@ -533,56 +559,94 @@ export class DataTransferService {
 
   // ─── Memberships ───
 
+  /**
+   * The Altegio report has a line per write-off: the first one describes the membership, the next
+   * ones only have the date and place of the write-off. They become one row with their number.
+   */
+  private groupWriteOffs(rows: Table['rows']): Table['rows'] {
+    if (!rows.length || !hasColumn(Object.keys(rows[0].data), A.writtenOffAt)) return rows;
+    const out: Table['rows'] = [];
+    let used = 0;
+    for (const { line, data } of rows) {
+      const writeOff = pick(data, A.writtenOffAt) ? 1 : 0;
+      if (!out.length || pick(data, A.membershipNumber) || pick(data, A.membershipName) || pick(data, A.status)) {
+        used = 0;
+        out.push({ line, data: { ...data } });
+      }
+      used += writeOff;
+      out[out.length - 1].data[WRITE_OFFS] = String(used);
+    }
+    return out;
+  }
+
+  /** How many visits memberships of each type usually have; single ones may have been changed by hand. */
+  private usualVisits(rows: Row[]): Map<string, number> {
+    const seen = new Map<string, Map<number, number>>();
+    for (const row of rows) {
+      const visits = this.readBalance(row);
+      if (!visits?.total) continue;
+      const type = words(pick(row, A.membershipName)).join(' ');
+      const totals = seen.get(type) ?? new Map<number, number>();
+      seen.set(type, totals.set(visits.total, (totals.get(visits.total) ?? 0) + 1));
+    }
+    return new Map([...seen].map(([type, totals]) => [type, [...totals].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0]]));
+  }
+
+  /** Visits that are left and, when the file allows it, how many there were. */
+  private readBalance(row: Row): { remaining: number; total: number | null } | null {
+    const listedTotal = parseBalance(pick(row, A.visitsTotal))?.remaining ?? null;
+    const used = parseBalance(pick(row, A.visitsUsed))?.remaining ?? null;
+    const raw = pick(row, A.balance);
+    if (!raw) return listedTotal !== null && used !== null && used <= listedTotal ? { remaining: listedTotal - used, total: listedTotal } : null;
+    const balance = parseBalance(raw);
+    return balance && { remaining: balance.remaining, total: balance.total ?? listedTotal ?? (used !== null ? balance.remaining + used : null) };
+  }
+
   /** A membership that is still valid and has visits left → the same membership here, with the same balance. */
   private async importMembership(row: Row, run: ImportRun): Promise<Outcome> {
     const { t, tz, now } = run;
     const state = parseMembershipState(pick(row, A.status));
-    const inactive = (): Outcome => {
+    const name = pick(row, A.membershipName);
+    const sold = parseDateTime(pick(row, A.soldAt), tz);
+    const number = pick(row, A.membershipNumber);
+    const key = number ? `altegio:${number}` : `altegio:${this.phoneOf(row, run)}:${words(name).join('-')}:${sold?.toISODate() ?? ''}`;
+    const seen = (run.refs.get(key) ?? 0) + 1;
+    run.refs.set(key, seen);
+    const externalRef = seen === 1 ? key : `${key}#${seen}`;
+    const existing = await this.prisma.membership.findUnique({ where: { externalRef }, select: { id: true, expiresAt: true, visitsRemaining: true } });
+    const sync = async (visitsRemaining: number, expiresAt: Date): Promise<Outcome> => {
+      const target = { visitsRemaining, expiresAt, reason: IMPORT_REASON, actorUserId: run.actorId };
+      const synced = await this.prisma.transaction((tx) => this.memberships.syncExternal(tx, existing!.id, target, run.dryRun));
+      if (!synced) throw new RowError(t.usedHere);
+      return synced === 'updated' ? 'updated' : 'skipped';
+    };
+    const inactive = async (): Promise<Outcome> => {
       run.counts.inactive += 1;
-      return 'skipped';
+      // Transferred by an earlier file and used up or expired in Altegio since then.
+      return existing && existing.visitsRemaining > 0 ? sync(0, existing.expiresAt) : 'skipped';
     };
     if (state === 'INACTIVE') return inactive();
-    const name = pick(row, A.membershipName);
-    const rawBalance = pick(row, A.balance);
-    const listedTotal = parseBalance(pick(row, A.visitsTotal))?.remaining ?? null;
-    const used = parseBalance(pick(row, A.visitsUsed))?.remaining ?? null;
-    const balance = rawBalance
-      ? parseBalance(rawBalance)
-      : listedTotal !== null && used !== null && used <= listedTotal
-        ? { remaining: listedTotal - used, total: listedTotal }
-        : null;
-    if (!balance) throw new RowError(t.noBalance(rawBalance));
+    const balance = this.readBalance(row);
+    if (!balance) throw new RowError(t.noBalance(pick(row, A.balance)));
     if (balance.remaining === 0) return inactive();
 
-    const sold = parseDateTime(pick(row, A.soldAt), tz);
     const activated = parseDateTime(pick(row, A.activatedAt), tz);
     const rawValidity = pick(row, A.validity);
-    const validity = parseValidity(rawValidity, tz, activated ?? sold);
+    const validity = rawValidity || !run.validUntil ? parseValidity(rawValidity, tz, activated ?? sold) : { start: null, end: run.validUntil };
     if (!validity) throw new RowError(t.noExpiry(rawValidity));
     const expiresAt = validity.end.toJSDate();
     if (expiresAt <= now) return inactive();
     if (state === 'FROZEN') throw new RowError(t.frozen);
     if (!name) throw new RowError(t.noMembershipName);
     const phone = this.phoneOf(row, run);
+    if (!rawValidity) run.counts.sharedExpiry += 1;
 
-    const number = pick(row, A.membershipNumber);
-    const key = number ? `altegio:${number}` : `altegio:${phone}:${words(name).join('-')}:${sold?.toISODate() ?? ''}`;
-    const seen = (run.refs.get(key) ?? 0) + 1;
-    run.refs.set(key, seen);
-    const externalRef = seen === 1 ? key : `${key}#${seen}`;
-
-    const visitsTotal = Math.max(balance.total ?? listedTotal ?? visitsInName(name) ?? balance.remaining, balance.remaining);
+    const visitsTotal = Math.max(balance.total ?? visitsInName(name) ?? balance.remaining, balance.remaining);
     const price = parseAmount(pick(row, A.cost)) ?? 0;
-    const existing = await this.prisma.membership.findUnique({ where: { externalRef }, select: { id: true } });
-    if (existing) {
-      const target = { visitsRemaining: balance.remaining, expiresAt, reason: IMPORT_REASON, actorUserId: run.actorId };
-      const synced = await this.prisma.transaction((tx) => this.memberships.syncExternal(tx, existing.id, target, run.dryRun));
-      if (!synced) throw new RowError(t.usedHere);
-      return synced === 'updated' ? 'updated' : 'skipped';
-    }
+    if (existing) return sync(balance.remaining, expiresAt);
     const starts = (activated ?? validity.start ?? sold)?.toJSDate() ?? now;
     const startsAt = starts < expiresAt ? starts : now;
-    const plan = await this.planFor(name, visitsTotal, price, Math.max(1, Math.round((expiresAt.getTime() - startsAt.getTime()) / 86_400_000)), run);
+    const plan = await this.planFor(name, run.visitsByType.get(words(name).join(' ')) ?? visitsTotal, price, Math.max(1, Math.round((expiresAt.getTime() - startsAt.getTime()) / 86_400_000)), run);
     if (run.dryRun || !plan) return 'created';
 
     const client = await this.clientByPhone(phone, row);

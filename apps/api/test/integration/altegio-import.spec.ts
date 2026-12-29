@@ -1,5 +1,7 @@
 import ExcelJS from 'exceljs';
 import { at, Factory } from '../helpers/factory';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { createTestApp, flushNotifications, TestApp } from '../helpers/test-app';
 
 type Result = { created: number; updated: number; skipped: number; errors: Array<{ row: number; message: string }>; notes: string[]; columns: { recognized: string[]; ignored: string[] } };
@@ -182,6 +184,56 @@ describe('Altegio import', () => {
       const res = await run('altegio-visits', clash, dryRun);
       expect(res).toMatchObject({ created: 0, errors: [{ row: 2, message: expect.stringContaining('Hourly') }] });
     }
+  });
+
+  it('keeps two people with one email apart', async () => {
+    const csv = 'Имя;Сотовый;Email;Количество посещений\nДочь;77035550001;family@example.com;3\nМама;77035550002;family@example.com;2\n';
+    const res = (await send('altegio-clients', Buffer.from(csv), 'c.csv', false).expect(200)).body as Result;
+    expect(res).toMatchObject({ created: 2, updated: 0, errors: [] });
+    expect((await client('+77035550002')).firstName).toBe('Мама');
+  });
+
+  describe('the membership report as Altegio exports it', () => {
+    // .xls, a line per write-off, the phone in "Клиент", no expiry date.
+    const report = readFileSync(join(__dirname, '../fixtures/altegio-memberships.xls'));
+    const upload = (file: Buffer, dryRun: boolean, validUntil = '', name = 'Абонементы.xls') =>
+      t
+        .http()
+        .post(`/api/admin/imports/altegio-memberships?dryRun=${dryRun}${validUntil && `&validUntil=${validUntil}`}`)
+        .set(f.admin.auth())
+        .set('Accept-Language', 'ru')
+        .attach('file', file, name);
+
+    it('asks for the expiry date the file does not have', async () => {
+      expect((await upload(report, true).expect(400)).body.error.message).toBe('В файле нет срока действия абонементов. Укажите дату, до которой они действуют');
+      expect((await upload(report, true, '2026-12-01').expect(400)).body.error.message).toContain('в будущем');
+      await upload(report, true, 'soon').expect(400);
+    });
+
+    it('transfers what is left of every valid membership', async () => {
+      const preview = (await upload(report, true, '2027-01-31').expect(200)).body as Result;
+      expect(preview).toMatchObject({ total: 6, created: 3, skipped: 3, errors: [{ message: expect.stringContaining('заморожен') }] });
+      const real = (await upload(report, false, '2027-01-31').expect(200)).body as Result;
+      expect(real).toMatchObject({ created: 3, notes: preview.notes });
+      expect(real.notes).toEqual([
+        '«STANDARD - 28 000» соответствует тарифу STANDARD',
+        '«IELTS - 50 000» нет среди ваших тарифов: для него создаётся скрытый тариф, он подходит для всех занятий',
+        'Абонементы, которым ставится срок до 31.01.2027, потому что в файле его нет: 3',
+        'Не перенесены абонементы, которые истекли, закончились или возвращены: 2',
+      ]);
+      const [first] = (await client('+77025550001')).memberships;
+      expect(first).toMatchObject({ visitsRemaining: 5, visitsTotal: 8, price: 28000, externalRef: 'altegio:2001' });
+      expect(first.expiresAt.toISOString()).toBe('2027-01-31T18:59:59.999Z');
+      // One extra visit was added by hand in Altegio; it is still the STANDARD plan.
+      expect((await client('+77025550004')).memberships[0]).toMatchObject({ visitsRemaining: 6, visitsTotal: 9, plan: { code: 'STANDARD' } });
+      expect((await client('+8618912345678')).memberships[0]).toMatchObject({ visitsRemaining: 16 });
+    });
+
+    it('takes away visits that were used in Altegio after the first import', async () => {
+      const csv = 'Номер;Тип;Текущий остаток по абонементу;Статус;Клиент;Дата продажи;Дата списания\n2001;STANDARD - 28 000;0;Баланс исчерпан;77025550001;10.12.2026;12.12.2026\n';
+      expect((await upload(Buffer.from(csv), false, '2027-01-31', 'm.csv').expect(200)).body).toMatchObject({ created: 0, updated: 1, errors: [] });
+      expect((await client('+77025550001')).memberships[0].visitsRemaining).toBe(0);
+    });
   });
 
   it('explains a wrong file in plain words', async () => {

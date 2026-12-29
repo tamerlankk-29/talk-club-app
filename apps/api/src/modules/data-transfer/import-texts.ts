@@ -30,6 +30,9 @@ export interface ImportTexts {
   teacherCreated: (name: string) => string;
   pastUnmarked: (n: number) => string;
   missingColumns: (names: string, inFile: string) => string;
+  expiryNeeded: string;
+  validUntilPast: string;
+  sharedExpiry: (n: number, until: string) => string;
   column: { phone: string; balance: string; expiry: string; date: string; amount: string; name: string };
 }
 
@@ -62,6 +65,9 @@ export const IMPORT_TEXTS: Record<Locale, ImportTexts> = {
     sessionsCreated: (n) => `Upcoming sessions missing from the schedule and added to it: ${n}`,
     teacherCreated: (n) => `Teacher "${n}" is not in the app: a hidden profile is created`,
     pastUnmarked: (n) => `Past visits without an attendance mark in Altegio, counted as attended: ${n}`,
+    expiryNeeded: 'The file has no expiry dates. Enter the date until which these memberships are valid',
+    validUntilPast: 'The date until which memberships are valid must be in the future',
+    sharedExpiry: (n, d) => `Memberships that get the expiry date ${d}, because the file has none: ${n}`,
     missingColumns: (c, f) => `The file has no column for: ${c}. Columns in the file: ${f}`,
     column: { phone: 'phone', balance: 'remaining visits', expiry: 'expiry date', date: 'date', amount: 'amount', name: 'name' },
   },
@@ -93,6 +99,9 @@ export const IMPORT_TEXTS: Record<Locale, ImportTexts> = {
     sessionsCreated: (n) => `Будущие занятия, которых не было в расписании, поэтому они добавлены: ${n}`,
     teacherCreated: (n) => `Преподавателя «${n}» нет в приложении: для него создаётся скрытый профиль`,
     pastUnmarked: (n) => `Прошлые визиты без отметки в Altegio, засчитаны как посещённые: ${n}`,
+    expiryNeeded: 'В файле нет срока действия абонементов. Укажите дату, до которой они действуют',
+    validUntilPast: 'Дата, до которой действуют абонементы, должна быть в будущем',
+    sharedExpiry: (n, d) => `Абонементы, которым ставится срок до ${d}, потому что в файле его нет: ${n}`,
     missingColumns: (c, f) => `В файле не найден столбец: ${c}. Столбцы файла: ${f}`,
     column: { phone: 'телефон', balance: 'остаток посещений', expiry: 'срок действия', date: 'дата', amount: 'сумма', name: 'имя' },
   },
@@ -124,6 +133,9 @@ export const IMPORT_TEXTS: Record<Locale, ImportTexts> = {
     sessionsCreated: (n) => `Кестеде болмаған, сондықтан қосылған алдағы сабақтар: ${n}`,
     teacherCreated: (n) => `«${n}» мұғалімі қолданбада жоқ: жасырын профиль құрылады`,
     pastUnmarked: (n) => `Altegio-да белгіленбеген өткен келулер қатысқан деп есептелді: ${n}`,
+    expiryNeeded: 'Файлда абонементтердің мерзімі жоқ. Олар қай күнге дейін жарамды екенін көрсетіңіз',
+    validUntilPast: 'Абонементтер жарамды болатын күн болашақта болуы керек',
+    sharedExpiry: (n, d) => `Файлда мерзімі болмағандықтан, ${d} дейін жарамды болатын абонементтер: ${n}`,
     missingColumns: (c, f) => `Файлда мына баған табылмады: ${c}. Файлдағы бағандар: ${f}`,
     column: { phone: 'телефон', balance: 'қалған келу саны', expiry: 'жарамдылық мерзімі', date: 'күні', amount: 'сома', name: 'аты' },
   },

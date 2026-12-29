@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { parse } from 'csv-parse/sync';
 import { DomainError } from '../../common/errors/domain-error';
 import { CsvColumn, toCsv } from '../../common/utils/csv';
+import { readXls } from './xls';
 
 export type Row = Record<string, string>;
 
@@ -12,7 +13,7 @@ export interface Table {
   rows: Array<{ line: number; data: Row }>;
 }
 
-const normalizeHeader = (h: string) => h.toLowerCase().replace(/ё/g, 'е').replace(/[\s_\-.,:;()«»"'№#]/g, '');
+const normalizeHeader = (h: string) => h.toLowerCase().replace(/ё/g, 'е').replace(/[\s_\-.,:;()«»"'№#₸]/g, '');
 
 /** Text of a cell. Dates come out as "yyyy-MM-dd HH:mm": Excel stores the wall-clock time, which ExcelJS exposes as UTC. */
 function cellText(cell: ExcelJS.Cell): string {
@@ -50,10 +51,11 @@ function toTable(lines: Array<{ line: number; cells: string[] }>, known: Set<str
   return { columns: [...new Set(header.cells.filter(Boolean))], rows };
 }
 
-/** Reads an uploaded CSV (comma, semicolon or tab) or XLSX file. `knownColumns` helps to find the header line. */
+/** Reads an uploaded CSV (comma, semicolon or tab), XLSX or XLS file. `knownColumns` helps to find the header line. */
 export async function readTable(buffer: Buffer, fileName: string, knownColumns: string[]): Promise<Table> {
   const known = new Set(knownColumns.map(normalizeHeader));
   try {
+    if (/\.xls$/i.test(fileName)) return toTable(readXls(buffer), known);
     if (/\.xlsx$/i.test(fileName)) {
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.load(buffer as unknown as ArrayBuffer);
