@@ -1,5 +1,7 @@
 import ExcelJS from 'exceljs';
 import { at, Factory } from '../helpers/factory';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { createTestApp, flushNotifications, TestApp } from '../helpers/test-app';
 
 type Result = { created: number; updated: number; skipped: number; errors: Array<{ row: number; message: string }>; notes: string[]; columns: { recognized: string[]; ignored: string[] } };
@@ -182,6 +184,89 @@ describe('Altegio import', () => {
       const res = await run('altegio-visits', clash, dryRun);
       expect(res).toMatchObject({ created: 0, errors: [{ row: 2, message: expect.stringContaining('Hourly') }] });
     }
+  });
+
+  it('keeps two people with one email apart', async () => {
+    const csv = 'Имя;Сотовый;Email;Количество посещений\nДочь;77035550001;family@example.com;3\nМама;77035550002;family@example.com;2\n';
+    const res = (await send('altegio-clients', Buffer.from(csv), 'c.csv', false).expect(200)).body as Result;
+    expect(res).toMatchObject({ created: 2, updated: 0, errors: [] });
+    expect((await client('+77035550002')).firstName).toBe('Мама');
+  });
+
+  describe('the membership report as Altegio exports it', () => {
+    // .xls, a line per write-off, the phone in "Клиент", no expiry date.
+    const report = readFileSync(join(__dirname, '../fixtures/altegio-memberships.xls'));
+    const upload = (file: Buffer, dryRun: boolean, validUntil = '', name = 'Абонементы.xls') =>
+      t
+        .http()
+        .post(`/api/admin/imports/altegio-memberships?dryRun=${dryRun}${validUntil && `&validUntil=${validUntil}`}`)
+        .set(f.admin.auth())
+        .set('Accept-Language', 'ru')
+        .attach('file', file, name);
+
+    it('asks for the expiry date the file does not have', async () => {
+      expect((await upload(report, true).expect(400)).body.error.message).toBe('В файле нет срока действия абонементов. Укажите, сколько они действуют');
+      expect((await upload(report, true, '2026-12-01').expect(400)).body.error.message).toContain('в будущем');
+      await upload(report, true, 'soon').expect(400);
+    });
+
+    it('counts the expiry date from the sale and asks about older memberships that are still active', async () => {
+      const get = async (q: string, dryRun = true) =>
+        (await t.http().post(`/api/admin/imports/altegio-memberships?dryRun=${dryRun}&${q}`).set(f.admin.auth()).set('Accept-Language', 'ru').attach('file', old, 'old.csv').expect(200)).body as Result;
+      const old = Buffer.from(
+        'Номер;Тип;Текущий остаток по абонементу;Статус;Клиент;Дата продажи;Дата списания\n' +
+          '3001;STANDARD - 28 000;7;Активирован;77045550001;10.12.2026;12.12.2026\n3002;STANDARD - 28 000;2;Активирован;77045550002;26.09.2026;10.10.2026\n',
+      );
+      expect(await get('validDays=35')).toMatchObject({ created: 1, errors: [{ row: 3, message: expect.stringContaining('31.10.2026') }] });
+      const real = await get('validDays=35&validUntil=2027-01-20', false);
+      expect(real).toMatchObject({ created: 2, errors: [] });
+      expect(real.notes.slice(1)).toEqual(['Абонементы со сроком 35 дн. от даты продажи: 1', 'Абонементы, проданные раньше, но ещё действующие в Altegio, со сроком до 20.01.2027: 1']);
+      expect((await client('+77045550001')).memberships[0].expiresAt.toISOString()).toBe('2027-01-14T18:59:59.999Z');
+      expect((await client('+77045550002')).memberships[0].expiresAt.toISOString()).toBe('2027-01-20T18:59:59.999Z');
+    });
+
+    it('an older membership works until the chosen date and can be extended after it', async () => {
+      const m = (await client('+77045550002')).memberships[0];
+      const addTo = async (startsAt: Date) =>
+        t.http().post(`/api/admin/sessions/${await f.session({ startsAt })}/participants`).set(f.admin.auth()).send({ clientId: m.clientId });
+      const extend = (days: number) => t.http().post(`/api/admin/memberships/${m.id}/extend`).set(f.admin.auth()).send({ days, reason: 'Не успел доходить' });
+      try {
+        t.clock.set(at('2027-01-20 12:00'));
+        expect((await addTo(at('2027-01-20 18:30'))).status).toBe(201);
+        t.clock.set(at('2027-02-10 12:00'));
+        expect((await addTo(at('2027-02-12 18:30'))).body.error.code).toMatch(/MEMBERSHIP/);
+        expect((await extend(7).expect(201)).body).toMatchObject({ status: 'ACTIVE', expiresOn: '2027-02-17', visitsRemaining: 1 });
+        expect((await addTo(at('2027-02-12 18:30'))).status).toBe(201);
+        expect(await f.visitsRemaining(m.id)).toBe(0);
+      } finally {
+        t.clock.set(at('2026-12-29 12:00'));
+      }
+    });
+
+    it('transfers what is left of every valid membership', async () => {
+      const preview = (await upload(report, true, '2027-01-31').expect(200)).body as Result;
+      expect(preview).toMatchObject({ total: 6, created: 3, skipped: 3, errors: [{ message: expect.stringContaining('заморожен') }] });
+      const real = (await upload(report, false, '2027-01-31').expect(200)).body as Result;
+      expect(real).toMatchObject({ created: 3, notes: preview.notes });
+      expect(real.notes).toEqual([
+        '«STANDARD - 28 000» соответствует тарифу STANDARD',
+        '«IELTS - 50 000» нет среди ваших тарифов: для него создаётся скрытый тариф, он подходит для всех занятий',
+        'Абонементы, которым ставится срок до 31.01.2027, потому что в файле его нет: 3',
+        'Не перенесены абонементы, которые истекли, закончились или возвращены: 2',
+      ]);
+      const [first] = (await client('+77025550001')).memberships;
+      expect(first).toMatchObject({ visitsRemaining: 5, visitsTotal: 8, price: 28000, externalRef: 'altegio:2001' });
+      expect(first.expiresAt.toISOString()).toBe('2027-01-31T18:59:59.999Z');
+      // One extra visit was added by hand in Altegio; it is still the STANDARD plan.
+      expect((await client('+77025550004')).memberships[0]).toMatchObject({ visitsRemaining: 6, visitsTotal: 9, plan: { code: 'STANDARD' } });
+      expect((await client('+8618912345678')).memberships[0]).toMatchObject({ visitsRemaining: 16 });
+    });
+
+    it('takes away visits that were used in Altegio after the first import', async () => {
+      const csv = 'Номер;Тип;Текущий остаток по абонементу;Статус;Клиент;Дата продажи;Дата списания\n2001;STANDARD - 28 000;0;Баланс исчерпан;77025550001;10.12.2026;12.12.2026\n';
+      expect((await upload(Buffer.from(csv), false, '2027-01-31', 'm.csv').expect(200)).body).toMatchObject({ created: 0, updated: 1, errors: [] });
+      expect((await client('+77025550001')).memberships[0].visitsRemaining).toBe(0);
+    });
   });
 
   it('explains a wrong file in plain words', async () => {

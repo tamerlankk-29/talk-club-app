@@ -130,6 +130,14 @@ function ImportPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState('clients');
   const [file, setFile] = useState<File | null>(null);
+  const [expiry, setExpiry] = useState<'sale' | 'date'>('sale');
+  const [validDays, setValidDays] = useState('35');
+  const [validUntil, setValidUntil] = useState('');
+  const query = new URLSearchParams();
+  if (kind === 'altegio-memberships') {
+    if (expiry === 'sale' && validDays) query.set('validDays', validDays);
+    if (validUntil) query.set('validUntil', validUntil);
+  }
   const [result, setResult] = useState<S<'ImportResultDto'> | null>(null);
   const [busy, setBusy] = useState(false);
   const history = useQuery({ queryKey: ['admin', 'imports'], queryFn: () => call(api.GET('/api/admin/imports')) });
@@ -137,7 +145,10 @@ function ImportPanel() {
     if (!file) return;
     setBusy(true);
     try {
-      const r = await uploadFile<S<'ImportResultDto'>>(`/api/admin/imports/${kind}?dryRun=${dryRun}`, file);
+      const r = await uploadFile<S<'ImportResultDto'>>(
+        `/api/admin/imports/${kind}?dryRun=${dryRun}&${query}`,
+        file,
+      );
       setResult(r);
       await qc.invalidateQueries({ queryKey: ['admin', 'imports'] });
       if (!dryRun) {
@@ -171,6 +182,49 @@ function ImportPanel() {
               ))}
             </Select>
           </Field>
+          {kind === 'altegio-memberships' && (
+            <div className="space-y-3">
+              <Field label={tr.expiry} htmlFor="im-expiry" hint={tr.expiryHint}>
+                <Select
+                  id="im-expiry"
+                  value={expiry}
+                  onChange={(e) => {
+                    setExpiry(e.target.value as 'sale' | 'date');
+                    setResult(null);
+                  }}
+                >
+                  <option value="sale">{tr.expiryFromSale}</option>
+                  <option value="date">{tr.expiryOneDate}</option>
+                </Select>
+              </Field>
+              {expiry === 'sale' && (
+                <Field label={tr.validDays} htmlFor="im-days">
+                  <Input
+                    id="im-days"
+                    type="number"
+                    min={1}
+                    max={366}
+                    value={validDays}
+                    onChange={(e) => {
+                      setValidDays(e.target.value);
+                      setResult(null);
+                    }}
+                  />
+                </Field>
+              )}
+              <Field label={expiry === 'sale' ? tr.validUntilOlder : tr.validUntil} htmlFor="im-valid" hint={expiry === 'sale' ? tr.validUntilOlderHint : undefined}>
+                <Input
+                  id="im-valid"
+                  type="date"
+                  value={validUntil}
+                  onChange={(e) => {
+                    setValidUntil(e.target.value);
+                    setResult(null);
+                  }}
+                />
+              </Field>
+            </div>
+          )}
           <div className="flex items-center gap-3">
             <Button variant="outline" leftIcon={<Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>
               {tr.chooseFile}
@@ -179,7 +233,7 @@ function ImportPanel() {
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               hidden
               onChange={(e) => {
                 setFile(e.target.files?.[0] ?? null);

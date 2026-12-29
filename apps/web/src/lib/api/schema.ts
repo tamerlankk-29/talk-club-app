@@ -3494,7 +3494,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import clients (CSV/XLSX) or Altegio clients / memberships / visits and upcoming bookings / payments
+         * Import clients (CSV/XLSX/XLS) or Altegio clients / memberships / visits and upcoming bookings / payments
          * @description Clients are matched by phone number (then email), so re-importing never creates duplicates. Use dryRun=true to preview.
          */
         post: operations["DataTransfer_import"];
@@ -16021,6 +16021,10 @@ export interface operations {
             query?: {
                 /** @description Validate and count without writing anything */
                 dryRun?: boolean;
+                /** @description Memberships only, when the file has no expiry date: how many days they last from the sale */
+                validDays?: number;
+                /** @description Memberships only, when the file has no expiry date: the last day (yyyy-MM-dd) of those already over by validDays, or of all without it */
+                validUntil?: string;
             };
             header?: never;
             path: {

@@ -157,7 +157,7 @@ the files module instead of `LocalDiskStorage` when that driver is selected.
 
 ## Importing from Altegio (and spreadsheets)
 
-Admin → Import & export → Import accepts CSV (UTF-8 or Windows-1251; comma, semicolon or tab) or XLSX.
+Admin → Import & export → Import accepts CSV (UTF-8 or Windows-1251; comma, semicolon or tab), XLSX or XLS.
 Import in this order, with a preview (dry run) before each step:
 
 | Kind | What it creates |
@@ -177,9 +177,15 @@ The header may be preceded by a title or a period. The preview lists the columns
 and those that were ignored; a file without a required column is refused with the list of its
 columns. The aliases are in `data-transfer.service.ts` (`A`), value formats in `import-parsing.ts`.
 
-**Memberships.** Matched by the Altegio number (`memberships.external_ref`). Importing a newer file
+**Clients.** Matched by phone; by email only when one of the two has no phone, because families share
+an email. Foreign numbers without a "+" are understood.
+
+**Memberships.** The Altegio report (Loyalty → Memberships → Excel) has a line per write-off and no
+expiry date, so the import screen asks for it: a number of days from the sale (35 by default, plus a date for older
+memberships that are still active in Altegio) or one date for all. A file with its own expiry column
+does not need it. Matched by the Altegio number (`memberships.external_ref`). Importing a newer file
 updates the balance and expiry date as long as the membership has not been used here; after that it
-is left alone and reported. Expired, used-up and refunded memberships are counted but not
+is left alone and reported. A membership used up in Altegio since then is set to zero. Expired, used-up and refunded memberships are counted but not
 transferred; frozen ones and unreadable balances are reported for manual entry. The type is matched
 to a plan by name; otherwise a hidden plan valid for every session is created. No notification is
 sent and no payment is recorded. Sales reports use the original sale date.
