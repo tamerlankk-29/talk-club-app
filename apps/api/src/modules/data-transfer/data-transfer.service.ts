@@ -8,6 +8,7 @@ import { DomainError } from '../../common/errors/domain-error';
 import { requestLocale } from '../../common/request-context';
 import { fullName } from '../../common/utils/names';
 import { normalizePhone } from '../../common/utils/phone';
+import { computeMembershipExpiry } from '../../domain/membership-rules';
 import { formatSessionTime, localClock, localDate } from '../../common/utils/time';
 import { lockRows, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -59,11 +60,13 @@ interface ImportRun {
   now: Date;
   t: ImportTexts;
   /** Totals shown under the result */
-  counts: { inactive: number; sharedExpiry: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
+  counts: { inactive: number; saleExpiry: number; sharedExpiry: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
   /** One-off remarks (new teacher, matched plan) */
   remarks: Set<string>;
   /** Last day of memberships without an expiry date in the file */
   validUntil: DateTime | null;
+  /** …or their length in days from the sale */
+  validDays: number | null;
   /** Usual number of visits by membership type */
   visitsByType: Map<string, number>;
   newSessions: Set<string>;
@@ -330,8 +333,17 @@ export class DataTransferService {
 
   // ═════════════════ Imports ═════════════════
 
-  /** `validUntil` (yyyy-MM-dd) is the last day of memberships whose expiry date is not in the file. */
-  async import(kind: ImportKind, file: { buffer: Buffer; originalname: string }, dryRun: boolean, actor: AuthUser, validUntil?: string): Promise<ImportResult> {
+  /**
+   * For memberships whose expiry date is not in the file: `validDays` counts it from the sale, and
+   * `validUntil` (yyyy-MM-dd) is for those already over by that rule, or for all without `validDays`.
+   */
+  async import(
+    kind: ImportKind,
+    file: { buffer: Buffer; originalname: string },
+    dryRun: boolean,
+    actor: AuthUser,
+    { validUntil, validDays }: { validUntil?: string; validDays?: number } = {},
+  ): Promise<ImportResult> {
     const t = IMPORT_TEXTS[requestLocale()];
     const spec = COLUMNS[kind];
     const reads = spec.reads.flat();
@@ -342,7 +354,7 @@ export class DataTransferService {
     const tz = await this.catalog.defaultTimezone();
     const lastDay = validUntil ? DateTime.fromISO(validUntil, { zone: tz }).endOf('day') : null;
     if (lastDay && lastDay.toJSDate() <= this.clock.now()) throw new DomainError('IMPORT_INVALID_FILE', { message: t.validUntilPast });
-    const missing = spec.needs.filter(([name, options]) => !(name === 'expiry' && lastDay) && !hasColumn(table.columns, options.flat())).map(([name]) => t.column[name]);
+    const missing = spec.needs.filter(([name, options]) => !(name === 'expiry' && (lastDay || validDays)) && !hasColumn(table.columns, options.flat())).map(([name]) => t.column[name]);
     if (missing.length === 1 && missing[0] === t.column.expiry) throw new DomainError('IMPORT_INVALID_FILE', { message: t.expiryNeeded });
     if (missing.length) {
       throw new DomainError('IMPORT_INVALID_FILE', { message: t.missingColumns(missing.join(', '), table.columns.slice(0, 40).join(', ')) });
@@ -353,12 +365,13 @@ export class DataTransferService {
     const run: ImportRun = {
       tz,
       validUntil: lastDay,
+      validDays: validDays ?? null,
       visitsByType: kind === 'altegio-memberships' ? this.usualVisits(rows.map((r) => r.data)) : new Map(),
       dryRun,
       actorId: actor.id,
       now: this.clock.now(),
       t,
-      counts: { inactive: 0, sharedExpiry: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
+      counts: { inactive: 0, saleExpiry: 0, sharedExpiry: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
       remarks: new Set(),
       newSessions: new Set(),
       starts: new Map(),
@@ -393,7 +406,8 @@ export class DataTransferService {
     const { counts } = run;
     result.notes = [
       ...run.remarks,
-      ...(counts.sharedExpiry && lastDay ? [t.sharedExpiry(counts.sharedExpiry, lastDay.toFormat('dd.MM.yyyy'))] : []),
+      ...(counts.saleExpiry && validDays ? [t.saleExpiry(counts.saleExpiry, validDays)] : []),
+      ...(counts.sharedExpiry && lastDay ? [(validDays ? t.lateExpiry : t.sharedExpiry)(counts.sharedExpiry, lastDay.toFormat('dd.MM.yyyy'))] : []),
       ...(counts.inactive ? [t.inactiveMemberships(counts.inactive)] : []),
       ...(counts.futureWithVisit ? [t.futureWithVisit(counts.futureWithVisit)] : []),
       ...(counts.futureFree ? [t.futureWithoutMembership(counts.futureFree)] : []),
@@ -632,14 +646,20 @@ export class DataTransferService {
 
     const activated = parseDateTime(pick(row, A.activatedAt), tz);
     const rawValidity = pick(row, A.validity);
-    const validity = rawValidity || !run.validUntil ? parseValidity(rawValidity, tz, activated ?? sold) : { start: null, end: run.validUntil };
+    // Without an expiry date in the file a frozen one must not pass for expired.
+    if (state === 'FROZEN' && !rawValidity) throw new RowError(t.frozen);
+    const bySale = !rawValidity && run.validDays && sold ? DateTime.fromJSDate(computeMembershipExpiry(sold.toJSDate(), run.validDays, tz), { zone: tz }) : null;
+    const saleRule = !!bySale && bySale.toJSDate() > now;
+    if (bySale && !saleRule && !run.validUntil) throw new RowError(t.saleExpiryOver(bySale.toFormat('dd.MM.yyyy')));
+    const chosen = saleRule ? bySale : (run.validUntil ?? bySale);
+    const validity = rawValidity || !chosen ? parseValidity(rawValidity, tz, activated ?? sold) : { start: null, end: chosen };
     if (!validity) throw new RowError(t.noExpiry(rawValidity));
     const expiresAt = validity.end.toJSDate();
     if (expiresAt <= now) return inactive();
     if (state === 'FROZEN') throw new RowError(t.frozen);
     if (!name) throw new RowError(t.noMembershipName);
     const phone = this.phoneOf(row, run);
-    if (!rawValidity) run.counts.sharedExpiry += 1;
+    if (!rawValidity) run.counts[saleRule ? 'saleExpiry' : 'sharedExpiry'] += 1;
 
     const visitsTotal = Math.max(balance.total ?? visitsInName(name) ?? balance.remaining, balance.remaining);
     const price = parseAmount(pick(row, A.cost)) ?? 0;

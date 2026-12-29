@@ -16021,7 +16021,9 @@ export interface operations {
             query?: {
                 /** @description Validate and count without writing anything */
                 dryRun?: boolean;
-                /** @description Memberships only: the last day (yyyy-MM-dd) of those whose expiry date is not in the file */
+                /** @description Memberships only, when the file has no expiry date: how many days they last from the sale */
+                validDays?: number;
+                /** @description Memberships only, when the file has no expiry date: the last day (yyyy-MM-dd) of those already over by validDays, or of all without it */
                 validUntil?: string;
             };
             header?: never;

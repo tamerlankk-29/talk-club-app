@@ -12488,10 +12488,21 @@
             }
           },
           {
+            "name": "validDays",
+            "required": false,
+            "in": "query",
+            "description": "Memberships only, when the file has no expiry date: how many days they last from the sale",
+            "schema": {
+              "minimum": 1,
+              "maximum": 366,
+              "type": "number"
+            }
+          },
+          {
             "name": "validUntil",
             "required": false,
             "in": "query",
-            "description": "Memberships only: the last day (yyyy-MM-dd) of those whose expiry date is not in the file",
+            "description": "Memberships only, when the file has no expiry date: the last day (yyyy-MM-dd) of those already over by validDays, or of all without it",
             "schema": {
               "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
               "type": "string"

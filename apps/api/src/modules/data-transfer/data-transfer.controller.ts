@@ -49,7 +49,7 @@ export class DataTransferController {
     if (!IMPORT_KINDS.includes(kind as ImportKind)) throw new DomainError('NOT_FOUND', { message: 'Unknown import type.' });
     if (!file) throw new DomainError('IMPORT_INVALID_FILE', { message: 'Attach a CSV or Excel file.' });
     if (!/\.(csv|xlsx?)$/i.test(file.originalname)) throw new DomainError('FILE_TYPE_NOT_ALLOWED');
-    return this.transfer.import(kind as ImportKind, file, query.dryRun ?? false, user, query.validUntil);
+    return this.transfer.import(kind as ImportKind, file, query.dryRun ?? false, user, query);
   }
 
   @Get('imports')

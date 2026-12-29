@@ -205,9 +205,24 @@ describe('Altegio import', () => {
         .attach('file', file, name);
 
     it('asks for the expiry date the file does not have', async () => {
-      expect((await upload(report, true).expect(400)).body.error.message).toBe('В файле нет срока действия абонементов. Укажите дату, до которой они действуют');
+      expect((await upload(report, true).expect(400)).body.error.message).toBe('В файле нет срока действия абонементов. Укажите, сколько они действуют');
       expect((await upload(report, true, '2026-12-01').expect(400)).body.error.message).toContain('в будущем');
       await upload(report, true, 'soon').expect(400);
+    });
+
+    it('counts the expiry date from the sale and asks about older memberships that are still active', async () => {
+      const get = async (q: string, dryRun = true) =>
+        (await t.http().post(`/api/admin/imports/altegio-memberships?dryRun=${dryRun}&${q}`).set(f.admin.auth()).set('Accept-Language', 'ru').attach('file', old, 'old.csv').expect(200)).body as Result;
+      const old = Buffer.from(
+        'Номер;Тип;Текущий остаток по абонементу;Статус;Клиент;Дата продажи;Дата списания\n' +
+          '3001;STANDARD - 28 000;7;Активирован;77045550001;10.12.2026;12.12.2026\n3002;STANDARD - 28 000;2;Активирован;77045550002;26.09.2026;10.10.2026\n',
+      );
+      expect(await get('validDays=35')).toMatchObject({ created: 1, errors: [{ row: 3, message: expect.stringContaining('31.10.2026') }] });
+      const real = await get('validDays=35&validUntil=2027-01-20', false);
+      expect(real).toMatchObject({ created: 2, errors: [] });
+      expect(real.notes.slice(1)).toEqual(['Абонементы со сроком 35 дн. от даты продажи: 1', 'Абонементы, проданные раньше, но ещё действующие в Altegio, со сроком до 20.01.2027: 1']);
+      expect((await client('+77045550001')).memberships[0].expiresAt.toISOString()).toBe('2027-01-14T18:59:59.999Z');
+      expect((await client('+77045550002')).memberships[0].expiresAt.toISOString()).toBe('2027-01-20T18:59:59.999Z');
     });
 
     it('transfers what is left of every valid membership', async () => {
