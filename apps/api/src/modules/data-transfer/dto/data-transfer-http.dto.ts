@@ -30,6 +30,13 @@ export class ImportErrorDto {
   message: string;
 }
 
+export class ImportColumnsDto {
+  /** Columns the import reads */
+  recognized: string[];
+  /** Columns of the file that are not used */
+  ignored: string[];
+}
+
 export class ImportResultDto {
   jobId: string;
   dryRun: boolean;
@@ -37,7 +44,11 @@ export class ImportResultDto {
   created: number;
   updated: number;
   skipped: number;
+  /** Rows that were not imported, with the reason and the line number in the file */
   errors: ImportErrorDto[];
+  /** What to know about the import as a whole (matched plans, memberships that have expired, …) */
+  notes: string[];
+  columns: ImportColumnsDto;
 }
 
 export class ImportJobDto {

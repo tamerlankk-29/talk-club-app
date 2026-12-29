@@ -203,6 +203,76 @@ export class MembershipsService {
     });
   }
 
+  /**
+   * Transfers a membership sold in another system with the visits that are left. No event is
+   * published: the client bought it earlier, so nobody is told that it was "activated" now.
+   */
+  async importExternal(
+    tx: Tx,
+    input: {
+      externalRef: string;
+      clientId: string;
+      plan: { id: string; name: string; programId: string };
+      planName: string;
+      startsAt: Date;
+      expiresAt: Date;
+      visitsTotal: number;
+      visitsRemaining: number;
+      price: number;
+      soldAt: Date | null;
+      reason: string;
+      actorUserId: string;
+    },
+  ): Promise<Membership> {
+    return this.createMembership(tx, {
+      clientId: input.clientId,
+      plan: { ...input.plan, name: input.planName },
+      startsAt: input.startsAt,
+      expiresAt: input.expiresAt,
+      visits: input.visitsRemaining,
+      visitsTotal: Math.max(input.visitsTotal, input.visitsRemaining),
+      price: input.price,
+      paymentId: null,
+      txType: 'GRANT',
+      reason: input.reason,
+      actorUserId: input.actorUserId,
+      externalRef: input.externalRef,
+      soldAt: input.soldAt,
+    });
+  }
+
+  /**
+   * Brings an imported membership in line with a newer export. Only while nothing but
+   * imported bookings has touched it; otherwise returns null and leaves it alone.
+   */
+  async syncExternal(
+    tx: Tx,
+    membershipId: string,
+    target: { visitsRemaining: number; expiresAt: Date; reason: string; actorUserId: string },
+    dryRun: boolean,
+  ): Promise<'updated' | 'unchanged' | null> {
+    const m = await this.lockedMembership(tx, membershipId);
+    const [ownMoves, bookings] = await Promise.all([
+      tx.membershipTransaction.count({ where: { membershipId, type: { notIn: ['GRANT', 'BOOKING'] }, NOT: { reason: target.reason } } }),
+      tx.booking.findMany({ where: { membershipId }, select: { source: true, status: true } }),
+    ]);
+    if (m.status !== 'ACTIVE' || ownMoves > 0 || bookings.some((b) => b.source !== 'IMPORT' || b.status !== 'BOOKED')) return null;
+    // Upcoming imported bookings already hold their visit here; the other system deducts it on arrival.
+    const delta = target.visitsRemaining - bookings.length - m.visitsRemaining;
+    if (m.visitsRemaining + delta < 0) return null;
+    const expiryChanged = m.expiresAt.getTime() !== target.expiresAt.getTime();
+    if (!delta && !expiryChanged) return 'unchanged';
+    if (dryRun) return 'updated';
+    if (delta) {
+      await this.ledger.post(tx, { membershipId, type: 'ADMIN_ADJUSTMENT', delta, reason: target.reason, createdById: target.actorUserId });
+    }
+    await tx.membership.update({
+      where: { id: membershipId },
+      data: { expiresAt: target.expiresAt, originalExpiresAt: target.expiresAt, visitsTotal: Math.max(m.visitsTotal, target.visitsRemaining) },
+    });
+    return 'updated';
+  }
+
   private async createMembership(
     tx: Tx,
     input: {
@@ -216,6 +286,10 @@ export class MembershipsService {
       txType: 'PURCHASE' | 'GRANT';
       reason: string;
       actorUserId: string | null;
+      /** Set for memberships brought from another system */
+      visitsTotal?: number;
+      externalRef?: string;
+      soldAt?: Date | null;
     },
   ): Promise<Membership> {
     const previous = await tx.membership.count({ where: { clientId: input.clientId, programId: input.plan.programId } });
@@ -225,7 +299,7 @@ export class MembershipsService {
         planId: input.plan.id,
         programId: input.plan.programId,
         planName: input.plan.name,
-        visitsTotal: input.visits,
+        visitsTotal: input.visitsTotal ?? input.visits,
         visitsRemaining: 0,
         price: input.price,
         startsAt: input.startsAt,
@@ -234,6 +308,9 @@ export class MembershipsService {
         paymentId: input.paymentId,
         isRenewal: previous > 0,
         activatedById: input.actorUserId,
+        externalRef: input.externalRef,
+        // Reports count sales by this date, so a transferred membership keeps its own.
+        createdAt: input.soldAt ?? undefined,
       },
     });
     await this.ledger.post(tx, {

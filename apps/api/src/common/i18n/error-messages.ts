@@ -161,6 +161,11 @@ const ERROR_TRANSLATIONS: Record<string, Translations> = {
     ru: 'Срок бесплатной отмены прошёл. Подтвердите, что визит не вернётся.',
     kk: 'Тегін болдырмау мерзімі өтті. Келу қайтарылмайтынын растаңыз.',
   },
+  'The cancellation deadline has passed, so this booking can no longer be cancelled in the app. Please contact the club.': {
+    ru: 'Срок отмены прошёл, поэтому отменить запись в приложении уже нельзя. Свяжитесь с клубом.',
+    kk: 'Бас тарту мерзімі өтті, сондықтан жазылуды қолданбада болдырмау мүмкін емес. Клубқа хабарласыңыз.',
+  },
+  'This booking cannot be confirmed right now.': { ru: 'Эту запись сейчас нельзя подтвердить.', kk: 'Бұл жазылуды қазір растау мүмкін емес.' },
   'The last seat is reserved for someone on the waitlist.': {
     ru: 'Последнее место забронировано для человека из листа ожидания.',
     kk: 'Соңғы орын күту тізіміндегі адамға сақталған.',

@@ -63,6 +63,9 @@ export class CancellationPolicyDto {
   previousDayTime: string;
   hoursBefore: number;
   graceMinutesAfterBooking: number;
+  /** After the deadline: BLOCK — clients can't cancel; LOSE_VISIT — they can, but the visit is used */
+  @ApiProperty({ enum: ['BLOCK', 'LOSE_VISIT'] })
+  lateCancellation: 'BLOCK' | 'LOSE_VISIT';
 }
 
 export class TrialPolicyDto {

@@ -23,6 +23,7 @@ import { formatSessionTime } from '../../common/utils/time';
 import { APP_CONFIG, AppConfig } from '../../config/app-config';
 import { BookingOverrides, evaluateBooking } from '../../domain/booking-policy';
 import { assessCancellation } from '../../domain/cancellation-policy';
+import { confirmationState } from '../../domain/confirmation-policy';
 import { levelPositions, levelRangeLabel } from '../../domain/level-policy';
 import { MembershipCandidate } from '../../domain/membership-rules';
 import { visibleOnlineUrl } from '../../domain/online-link';
@@ -478,6 +479,10 @@ export class BookingsService {
     const teacher = session.teacher ? fullName(session.teacher.firstName, session.teacher.lastName) : null;
     const label = `${title}${teacher ? ` with ${teacher}` : ''}, ${formatSessionTime(session.startsAt, session.location.timezone)}`;
 
+    const confirmation = await this.settings.get('confirmation');
+    // Booked by the client after confirmation opened: they have just said they are coming.
+    const confirmed = input.source === 'CLIENT' && confirmationState(session.startsAt, confirmation, now).isOpen;
+
     const booking = await tx.booking.create({
       data: {
         sessionId: session.id,
@@ -490,6 +495,9 @@ export class BookingsService {
         bookedById: input.actor.userId,
         bookedAt: now,
         visitDeducted: input.kind === 'MEMBERSHIP',
+        confirmedAt: confirmed ? now : null,
+        confirmedById: confirmed ? input.actor.userId : null,
+        confirmationSource: confirmed ? 'CLIENT' : null,
         capacityOverride: result.capacityOverride,
         notes: input.notes ?? null,
       },
@@ -642,22 +650,25 @@ export class BookingsService {
       tz: booking.session.location.timezone,
       visitDeducted: booking.visitDeducted,
     });
-    const canCancel = booking.status === 'BOOKED' && !a.sessionStarted && booking.session.status === 'SCHEDULED';
+    const cancellable = booking.status === 'BOOKED' && !a.sessionStarted && booking.session.status === 'SCHEDULED';
     const locale = requestLocale();
     const text = BOOKING_TEXTS[locale];
-    if (!canCancel) {
+    if (!cancellable || a.blockedForClient) {
+      const blockedByDeadline = cancellable && a.blockedForClient;
       return {
         canCancel: false,
+        blockedByDeadline,
         isLate: a.isLate,
         deadline: a.deadline,
         visitWillBeReturned: false,
         title: text.cannotCancel,
-        message: localizeError(ERROR_CATALOG.BOOKING_NOT_CANCELLABLE.message, locale),
+        message: blockedByDeadline ? text.lateBlocked : localizeError(ERROR_CATALOG.BOOKING_NOT_CANCELLABLE.message, locale),
       };
     }
     if (a.isLate) {
       return {
         canCancel: true,
+        blockedByDeadline: false,
         isLate: true,
         deadline: a.deadline,
         visitWillBeReturned: false,
@@ -667,6 +678,7 @@ export class BookingsService {
     }
     return {
       canCancel: true,
+      blockedByDeadline: false,
       isLate: false,
       deadline: a.deadline,
       visitWillBeReturned: a.visitReturned,
@@ -743,6 +755,7 @@ export class BookingsService {
     });
     if (opts.source === 'CLIENT') {
       if (a.sessionStarted || booking.session.status !== 'SCHEDULED') throw new DomainError('BOOKING_NOT_CANCELLABLE');
+      if (a.blockedForClient) throw new DomainError('BOOKING_LATE_CANCELLATION_FORBIDDEN', { details: { deadline: a.deadline } });
       if (a.isLate && !opts.acknowledgeLate) {
         throw new DomainError('BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED', { details: { deadline: a.deadline } });
       }
@@ -825,6 +838,48 @@ export class BookingsService {
       ? await this.prisma.membership.findUnique({ where: { id: outcome.booking.membershipId }, select: { visitsRemaining: true } })
       : null;
     return { booking: dto, visitReturned: outcome.visitReturned, isLate: outcome.isLate, visitsRemaining: membership?.visitsRemaining ?? null };
+  }
+
+  // ═════════════════════════ Attendance confirmation ═════════════════════════
+
+  /** The client says "I'm coming". Repeating it is harmless. */
+  async confirmByClient(bookingId: string, clientId: string, user: AuthUser): Promise<BookingDto> {
+    const booking = await this.prisma.booking.findFirst({ where: { id: bookingId, clientId }, include: { session: true } });
+    if (!booking) throw notFound('Booking');
+    if (booking.confirmedAt && booking.status === 'BOOKED') return this.bookingDto(bookingId);
+    const now = this.clock.now();
+    const { isOpen } = confirmationState(booking.session.startsAt, await this.settings.get('confirmation'), now);
+    if (!isOpen || booking.session.status !== 'SCHEDULED') throw new DomainError('BOOKING_CONFIRMATION_NOT_AVAILABLE');
+    await this.saveConfirmation(bookingId, { confirmedAt: now, confirmedById: user.id, confirmationSource: 'CLIENT' });
+    return this.bookingDto(bookingId);
+  }
+
+  /** Reception marks a client as confirmed (e.g. after a call) or takes the mark back. */
+  async setConfirmation(bookingId: string, confirmed: boolean, actor: AuthUser): Promise<BookingDto> {
+    const booking = await this.prisma.booking.findUnique({ where: { id: bookingId }, include: { session: true } });
+    if (!booking) throw notFound('Booking');
+    if (booking.session.status !== 'SCHEDULED') throw new DomainError('BOOKING_CONFIRMATION_NOT_AVAILABLE');
+    await this.saveConfirmation(
+      bookingId,
+      confirmed
+        ? { confirmedAt: this.clock.now(), confirmedById: actor.id, confirmationSource: 'ADMIN' }
+        : { confirmedAt: null, confirmedById: null, confirmationSource: null },
+    );
+    await this.audit.log({
+      actor,
+      action: 'booking.confirmation',
+      entityType: 'Booking',
+      entityId: bookingId,
+      oldValue: { confirmed: !!booking.confirmedAt },
+      newValue: { confirmed },
+    });
+    return this.bookingDto(bookingId);
+  }
+
+  /** Only a booking that is still active can be confirmed, also when it is cancelled at the same moment. */
+  private async saveConfirmation(bookingId: string, data: Pick<Booking, 'confirmedAt' | 'confirmedById' | 'confirmationSource'>): Promise<void> {
+    const { count } = await this.prisma.booking.updateMany({ where: { id: bookingId, status: 'BOOKED' }, data });
+    if (!count) throw new DomainError('BOOKING_CONFIRMATION_NOT_AVAILABLE');
   }
 
   // ═════════════════════════ Admin operations ═════════════════════════
@@ -995,6 +1050,8 @@ export class BookingsService {
       notes: b.notes,
       hasFeedback: !!b.feedback,
       isFirstVisit: !visited.has(b.clientId),
+      confirmedAt: b.confirmedAt,
+      confirmationSource: b.confirmationSource,
       cancelledAt: b.cancelledAt,
       cancelReason: b.cancelReason,
       visitReturned: b.visitReturned,
@@ -1010,6 +1067,8 @@ export class BookingsService {
       isDetached: row.isDetached,
       cancelReason: row.cancelReason,
       attendanceFinalizedAt: row.attendanceFinalizedAt,
+      confirmationEnabled: (await this.settings.get('confirmation')).enabled,
+      confirmed: bookings.filter((b) => b.activeSlot && b.confirmedAt).length,
       participants: bookings.filter((b) => b.activeSlot).map(toParticipant),
       cancelled: bookings.filter((b) => !b.activeSlot).map(toParticipant),
       waitlist: waitlist.map((w, index) => ({
@@ -1189,7 +1248,7 @@ export class BookingsService {
   async toDtos(rows: BookingRow[]): Promise<BookingDto[]> {
     if (!rows.length) return [];
     const ctx = await this.read.context([...new Set(rows.map((r) => r.sessionId))]);
-    const policy = await this.settings.get('cancellation');
-    return rows.map((r) => toBookingDto(r, this.read, ctx, policy));
+    const [policy, confirmation] = await Promise.all([this.settings.get('cancellation'), this.settings.get('confirmation')]);
+    return rows.map((r) => toBookingDto(r, this.read, ctx, policy, confirmation));
   }
 }

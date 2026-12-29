@@ -1,4 +1,4 @@
-import { ChevronRight, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ChevronRight, CircleCheck, CircleHelp, ShieldCheck, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { Badge, StatusBadge } from '@/components/ui/feedback';
 import type { Booking } from '@/lib/api/types';
@@ -39,6 +39,17 @@ export function BookingCard({ booking, showCancellation = true }: { booking: Boo
             ) : (
               <StatusBadge status={booking.status} />
             )}
+            {upcoming && booking.confirmation?.confirmedAt && (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-success-700">
+                <CircleCheck className="h-3.5 w-3.5" /> {t.confirmedShort}
+              </span>
+            )}
+            {upcoming && booking.confirmation?.canConfirm && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
+                <CircleHelp className="h-3.5 w-3.5" /> {t.confirmShort}
+              </span>
+            )}
+            {showCancellation && upcoming && c?.blockedByDeadline && <span className="text-xs text-muted">{t.cancelClosedShort}</span>}
             {showCancellation && upcoming && c?.canCancel && (
               <span className={cn('inline-flex items-center gap-1 text-xs font-medium', c.isLate ? 'text-warning-700' : 'text-success-700')}>
                 {c.isLate ? <TriangleAlert className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}

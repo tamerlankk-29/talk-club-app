@@ -55,7 +55,8 @@ Plans, prices and validity are editable (Admin → Memberships → Plans); chang
 
 - **Booking** deducts one visit immediately (the seat and the visit are reserved together).
 - **Free cancellation** ⚙️: until **20:00 on the day before** the session (alternative mode: N hours before). Cancelling before the deadline returns the visit.
-- **Late cancellation**: after the deadline the booking is cancelled but the visit is **not** returned. The client must confirm explicitly ("Cancel anyway"); the API rejects a late cancellation without that confirmation (`BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED`).
+- **After the deadline** ⚙️: by default clients can no longer cancel in the app (`BOOKING_LATE_CANCELLATION_FORBIDDEN`); staff still can, and may return the visit. Alternative mode: the client can cancel after confirming explicitly ("Cancel anyway", otherwise `BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED`), but the visit is **not** returned.
+- **Attendance confirmation** ⚙️ (default on): from 24 hours before the start the client is asked "Are you coming?" (day-before reminder, booking page). A booking the client makes after that moment counts as confirmed. Reception can set or remove the mark; teachers and reception see who confirmed and who did not. Changing the session time clears the confirmations. Not confirming has no consequence for the booking.
 - **Grace period** ⚙️ (default off): a booking cancelled within N minutes of being made is free even after the deadline.
 - **No-show**: a booked client who isn't marked present becomes a no-show; the visit stays used.
 - Clients can't cancel once the session has started; staff can (and may waive the penalty with `bookings.override`).
@@ -66,7 +67,7 @@ Plans, prices and validity are editable (Admin → Memberships → Plans); chang
 
 1. 5 visits → book → 4 left.
 2. Cancel before 20:00 the previous day → visit returned (4 → 5).
-3. Cancel after the deadline → booking cancelled, visit not returned.
+3. Cancel after the deadline → refused (or, if Settings allow it, booking cancelled and visit not returned).
 4. No-show → visit stays deducted.
 5. 0 visits → booking refused (`BOOKING_NO_VISITS_LEFT`).
 6. Expired membership → booking refused.

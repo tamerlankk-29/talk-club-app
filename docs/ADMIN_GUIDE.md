@@ -31,7 +31,18 @@ Schedule → open the session → **Add participant** → find the client. The v
 their membership automatically. Managers with override permission can book over capacity or
 outside the level range (the booking is marked).
 
+## Who is coming
+
+From 24 hours before a session the app asks each booked client "Are you coming?". The session
+page shows how many confirmed and who did not. If a client confirms by phone, open their menu →
+**Client confirmed**. Teachers see the same marks. The number of hours, and whether to ask at all,
+are in Settings → Booking & cancellation.
+
 ## Cancellations and moves
+
+After the deadline (20:00 the day before, or N hours before: Settings → Booking & cancellation)
+clients can't cancel in the app and are asked to contact the club. Staff still can. To let clients
+cancel late and lose the visit instead, change **After the deadline** in the same place.
 
 On the session page, open the participant's menu:
 
@@ -102,8 +113,9 @@ Automations create follow-up tasks.
 **Reports** — overview KPIs, revenue (by day/week/month, product, method), clients, memberships
 (sales, renewals), sessions (occupancy, no-shows, best days and times), teachers and the
 conversion funnel. **Import & export** — download clients, bookings, attendance, memberships,
-leads, payments or revenue as Excel/CSV; import clients or Altegio history (always run the
-preview first).
+leads, payments or revenue as Excel/CSV; import clients, or move from Altegio: clients, then
+memberships with their remaining visits, then visits and upcoming bookings, then payments (always
+run the preview first; details in `INTEGRATIONS.md`).
 
 ## Settings
 

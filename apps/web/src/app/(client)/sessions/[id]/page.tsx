@@ -14,7 +14,7 @@ import { Card, PageHeader } from '@/components/ui/layout';
 import { api, call } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth';
 import { fmt } from '@/lib/format';
-import { keys } from '@/lib/queries';
+import { keys, useClub } from '@/lib/queries';
 import { Rich, useT } from '@/lib/i18n';
 import { sessionMessages } from '@/lib/i18n/messages/sessions';
 
@@ -30,6 +30,7 @@ export default function SessionPage() {
   });
   const leave = useLeaveWaitlist();
   const claim = useClaimOffer();
+  const cancelBlocked = useClub().data?.policies.cancellation.lateCancellation !== 'LOSE_VISIT';
   const t = useT(sessionMessages);
 
   if (query.error) return <ErrorState error={query.error} onRetry={() => query.refetch()} className="mt-10" />;
@@ -163,7 +164,7 @@ export default function SessionPage() {
         <div className="flex gap-3 rounded-2xl bg-white p-4 text-sm ring-1 ring-line">
           <ShieldCheck className="h-5 w-5 shrink-0 text-success-600" />
           <p className="text-muted">
-            <Rich text={t.freeCancelUntil(`${fmt.weekdayDate(s.cancellationDeadline)}, ${fmt.time(s.cancellationDeadline)}`)} tags={bold} />
+            <Rich text={(cancelBlocked ? t.cancelUntil : t.freeCancelUntil)(`${fmt.weekdayDate(s.cancellationDeadline)}, ${fmt.time(s.cancellationDeadline)}`)} tags={bold} />
           </p>
         </div>
       )}

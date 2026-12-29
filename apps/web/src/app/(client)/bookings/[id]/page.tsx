@@ -7,6 +7,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Suspense, useState, type ReactNode } from 'react';
 import { AddToCalendar } from '@/components/client/calendar-menu';
 import { CancelBookingDialog } from '@/components/client/cancel-dialog';
+import { ConfirmAttendance } from '@/components/client/confirm-attendance';
 import { RequireAuth } from '@/components/client/require-auth';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { Avatar, Badge, ErrorState, InlineAlert, Skeleton, StatusBadge } from '@/components/ui/feedback';
@@ -186,7 +187,7 @@ function Confirmation({ booking }: { booking: Booking }) {
         <div className="flex items-start gap-3 rounded-2xl bg-white p-4 text-sm ring-1 ring-line">
           <ShieldCheck className="h-5 w-5 shrink-0 text-success-600" />
           <p className="text-muted">
-            {c.isLate ? t.noFreeCancelAnymore : <Rich text={t.freeCancelUntilShort(`${fmt.weekdayDate(c.deadline)}, ${fmt.time(c.deadline)}`)} tags={bold} />}
+            {c.blockedByDeadline ? t.noCancelAnymore : c.isLate ? t.noFreeCancelAnymore : <Rich text={t.freeCancelUntilShort(`${fmt.weekdayDate(c.deadline)}, ${fmt.time(c.deadline)}`)} tags={bold} />}
           </p>
         </div>
       )}
@@ -231,6 +232,8 @@ function Details({ booking }: { booking: Booking }) {
         <SessionSummary booking={booking} />
       </Card>
 
+      {upcoming && <ConfirmAttendance booking={booking} />}
+
       {booking.kind === 'TRIAL' && upcoming && <TrialPaymentNotice />}
 
       <Card>
@@ -262,6 +265,17 @@ function Details({ booking }: { booking: Booking }) {
 
       {upcoming && (
         <>
+          {c?.blockedByDeadline && (
+            <div className="flex items-start gap-3 rounded-2xl bg-white p-4 text-sm ring-1 ring-line">
+              <TriangleAlert className="h-5 w-5 shrink-0 text-warning-600" />
+              <p className="text-muted">
+                <Rich text={t.cancelClosed(`${fmt.weekdayDate(c.deadline)}, ${fmt.time(c.deadline)}`)} tags={bold} />{' '}
+                <Link href="/contact" className="font-semibold text-brand-700">
+                  {t.contactClub}
+                </Link>
+              </p>
+            </div>
+          )}
           {c && c.canCancel && (
             <div className="flex items-start gap-3 rounded-2xl bg-white p-4 text-sm ring-1 ring-line">
               {c.isLate ? <TriangleAlert className="h-5 w-5 shrink-0 text-warning-600" /> : <ShieldCheck className="h-5 w-5 shrink-0 text-success-600" />}

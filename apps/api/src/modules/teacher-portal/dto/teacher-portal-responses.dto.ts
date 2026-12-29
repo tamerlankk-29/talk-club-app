@@ -18,6 +18,11 @@ export class TeacherProfileDto extends TeacherPublicDto {
 export class TeacherSessionDto extends SessionDto {
   /** Participants whose attendance is not marked yet */
   unmarked: number;
+  /** Clients are asked to confirm that they are coming (Settings) */
+  confirmationEnabled: boolean;
+  /** Booked participants who confirmed / have not answered yet */
+  confirmed: number;
+  notConfirmed: number;
   attendanceFinalized: boolean;
 }
 
@@ -48,6 +53,8 @@ export class TeacherParticipantDto {
   @ApiProperty({ enum: BookingStatus, enumName: 'BookingStatus' })
   status: BookingStatus;
   attendance: TeacherAttendanceDto | null;
+  /** When the client (or reception) confirmed that they are coming */
+  confirmedAt: Date | null;
   visitsBefore: number;
   isFirstVisit: boolean;
   feedback: TeacherFeedbackDto | null;
@@ -58,5 +65,6 @@ export class TeacherSessionDetailDto {
   onlineUrl: string | null;
   canMarkAttendance: boolean;
   feedbackEnabled: boolean;
+  confirmationEnabled: boolean;
   participants: TeacherParticipantDto[];
 }

@@ -1541,9 +1541,26 @@ export interface paths {
         put?: never;
         /**
          * Cancel a booking
-         * @description Before the deadline the visit is returned. After it, send acknowledgeLate=true (otherwise 409 BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED) and the visit is not returned.
+         * @description Before the deadline the visit is returned. After it, clients get 409 BOOKING_LATE_CANCELLATION_FORBIDDEN, or, when Settings allow late cancellation, must send acknowledgeLate=true (otherwise 409 BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED) and the visit is not returned.
          */
         post: operations["Bookings_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bookings/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm "I'm coming" (opens N hours before the start, see Settings) */
+        post: operations["Bookings_confirm"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1628,6 +1645,23 @@ export interface paths {
         put?: never;
         /** Cancel for a client (waivePenalty returns the visit after the deadline) */
         post: operations["AdminBookings_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/bookings/{id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark a booking as confirmed by the client (e.g. by phone), or remove the confirmation */
+        post: operations["AdminBookings_setConfirmation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3460,7 +3494,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Import clients (CSV/XLSX) or Altegio clients / visits / payments
+         * Import clients (CSV/XLSX) or Altegio clients / memberships / visits and upcoming bookings / payments
          * @description Clients are matched by phone number (then email), so re-importing never creates duplicates. Use dryRun=true to preview.
          */
         post: operations["DataTransfer_import"];
@@ -5083,8 +5117,24 @@ export interface components {
             /** @description Cancelling now would be a late cancellation */
             isLate: boolean;
             visitWillBeReturned: boolean;
-            /** @description Clients can still cancel (session not started, booking active) */
+            /** @description Clients can still cancel (session not started, booking active, deadline rule allows it) */
             canCancel: boolean;
+            /** @description The deadline has passed and clients can no longer cancel; staff still can */
+            blockedByDeadline: boolean;
+        };
+        ConfirmationInfoDto: {
+            /**
+             * Format: date-time
+             * @description When "I'm coming" was confirmed; null while waiting for an answer
+             */
+            confirmedAt: string | null;
+            /** @description The client can confirm right now */
+            canConfirm: boolean;
+            /**
+             * Format: date-time
+             * @description When confirmation opens
+             */
+            opensAt: string;
         };
         BookingDto: {
             status: components["schemas"]["BookingStatus"];
@@ -5111,6 +5161,8 @@ export interface components {
             onlineUrlOpensAt: string | null;
             attendance: components["schemas"]["AttendanceRefDto"] | null;
             cancellation: components["schemas"]["CancellationInfoDto"] | null;
+            /** @description Attendance confirmation; null when switched off in Settings or the booking is no longer active */
+            confirmation: components["schemas"]["ConfirmationInfoDto"] | null;
             hasFeedback: boolean;
         };
         BookingConfirmationDto: {
@@ -5154,6 +5206,8 @@ export interface components {
         };
         CancellationPreviewDto: {
             canCancel: boolean;
+            /** @description The deadline has passed and clients can no longer cancel */
+            blockedByDeadline: boolean;
             isLate: boolean;
             /** Format: date-time */
             deadline: string;
@@ -5185,6 +5239,7 @@ export interface components {
             status: components["schemas"]["BookingStatus"];
             kind: components["schemas"]["BookingKind"];
             source: components["schemas"]["BookingSource"];
+            confirmationSource?: components["schemas"]["ActorSource"] | null;
             bookingId: string;
             client: components["schemas"]["ParticipantClientDto"];
             /** Format: date-time */
@@ -5197,6 +5252,11 @@ export interface components {
             hasFeedback: boolean;
             /** @description First ever attended session at the club */
             isFirstVisit: boolean;
+            /**
+             * Format: date-time
+             * @description When the client (or reception) confirmed that they are coming
+             */
+            confirmedAt: string | null;
             /** Format: date-time */
             cancelledAt: string | null;
             cancelReason: string | null;
@@ -5219,6 +5279,10 @@ export interface components {
             cancelReason: string | null;
             /** Format: date-time */
             attendanceFinalizedAt: string | null;
+            /** @description Clients are asked to confirm that they are coming (Settings) */
+            confirmationEnabled: boolean;
+            /** @description Active participants who confirmed */
+            confirmed: number;
             participants: components["schemas"]["ParticipantDto"][];
             cancelled: components["schemas"]["ParticipantDto"][];
             waitlist: components["schemas"]["WaitlistParticipantDto"][];
@@ -5274,6 +5338,8 @@ export interface components {
             onlineUrlOpensAt: string | null;
             attendance: components["schemas"]["AttendanceRefDto"] | null;
             cancellation: components["schemas"]["CancellationInfoDto"] | null;
+            /** @description Attendance confirmation; null when switched off in Settings or the booking is no longer active */
+            confirmation: components["schemas"]["ConfirmationInfoDto"] | null;
             hasFeedback: boolean;
             client: components["schemas"]["ParticipantClientDto"];
         };
@@ -5288,6 +5354,10 @@ export interface components {
             waivePenalty?: boolean;
             reason: string;
             notifyClient?: boolean;
+        };
+        SetConfirmationDto: {
+            /** @description true — the client is coming (e.g. confirmed by phone); false — remove the confirmation */
+            confirmed: boolean;
         };
         MoveBookingDto: {
             /** Format: uuid */
@@ -6689,6 +6759,11 @@ export interface components {
             templateId: string | null;
             /** @description Participants whose attendance is not marked yet */
             unmarked: number;
+            /** @description Clients are asked to confirm that they are coming (Settings) */
+            confirmationEnabled: boolean;
+            /** @description Booked participants who confirmed / have not answered yet */
+            confirmed: number;
+            notConfirmed: number;
             attendanceFinalized: boolean;
         };
         TeacherAttendanceDto: {
@@ -6718,6 +6793,11 @@ export interface components {
             photoUrl: string | null;
             level: string | null;
             attendance: components["schemas"]["TeacherAttendanceDto"] | null;
+            /**
+             * Format: date-time
+             * @description When the client (or reception) confirmed that they are coming
+             */
+            confirmedAt: string | null;
             visitsBefore: number;
             isFirstVisit: boolean;
             feedback: components["schemas"]["TeacherFeedbackDto"] | null;
@@ -6727,6 +6807,7 @@ export interface components {
             onlineUrl: string | null;
             canMarkAttendance: boolean;
             feedbackEnabled: boolean;
+            confirmationEnabled: boolean;
             participants: components["schemas"]["TeacherParticipantDto"][];
         };
         DashboardTodayDto: {
@@ -6971,6 +7052,12 @@ export interface components {
             row: number;
             message: string;
         };
+        ImportColumnsDto: {
+            /** @description Columns the import reads */
+            recognized: string[];
+            /** @description Columns of the file that are not used */
+            ignored: string[];
+        };
         ImportResultDto: {
             jobId: string;
             dryRun: boolean;
@@ -6978,7 +7065,11 @@ export interface components {
             created: number;
             updated: number;
             skipped: number;
+            /** @description Rows that were not imported, with the reason and the line number in the file */
             errors: components["schemas"]["ImportErrorDto"][];
+            /** @description What to know about the import as a whole (matched plans, memberships that have expired, …) */
+            notes: string[];
+            columns: components["schemas"]["ImportColumnsDto"];
         };
         ImportJobDto: {
             errors?: {
@@ -7085,6 +7176,11 @@ export interface components {
         CancellationPolicyDto: {
             /** @enum {string} */
             mode: "PREVIOUS_DAY_AT" | "HOURS_BEFORE";
+            /**
+             * @description After the deadline: BLOCK — clients can't cancel; LOSE_VISIT — they can, but the visit is used
+             * @enum {string}
+             */
+            lateCancellation: "BLOCK" | "LOSE_VISIT";
             previousDayTime: string;
             hoursBefore: number;
             graceMinutesAfterBooking: number;
@@ -7244,6 +7340,12 @@ export interface operations {
                             previousDayTime: string;
                             hoursBefore: number;
                             graceMinutesAfterBooking: number;
+                            /** @enum {string} */
+                            lateCancellation: "BLOCK" | "LOSE_VISIT";
+                        };
+                        confirmation: {
+                            enabled: boolean;
+                            opensHoursBefore: number;
                         };
                         sessions: {
                             defaultDurationMinutes: number;
@@ -11043,6 +11145,44 @@ export interface operations {
             };
         };
     };
+    Bookings_confirm: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Client id of a child profile managed by the signed-in parent/guardian */
+                "X-Acting-Client"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingDto"];
+                };
+            };
+            /** @description UNAUTHENTICATED */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CLIENT_PROFILE_REQUIRED — the account has no client profile */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     Bookings_ics: {
         parameters: {
             query?: never;
@@ -11220,6 +11360,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CancellationResultDto"];
+                };
+            };
+            /** @description UNAUTHENTICATED — missing or expired access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORBIDDEN — requires permission(s): bookings.manage */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    AdminBookings_setConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetConfirmationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingDto"];
                 };
             };
             /** @description UNAUTHENTICATED — missing or expired access token */

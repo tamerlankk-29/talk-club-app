@@ -34,8 +34,8 @@ export const TEMPLATE_TRANSLATIONS: Record<string, { ru: TemplateText; kk: Templ
     kk: { title: 'Сабақ өзгерді', body: '{{sessionTitle}} енді {{dateTime}}, мұғалім: {{teacherName}}{{roomNote}}.', buttonLabel: 'Жазылуды ашу' },
   },
   'session.reminder_day': {
-    ru: { title: 'Напоминание о занятии', body: 'Ваше занятие в Talk Club: {{dayWord}} в {{time}}.', buttonLabel: 'Открыть занятие' },
-    kk: { title: 'Сабақ туралы еске салу', body: 'Talk Club-тағы сабағыңыз: {{dayWord}}, {{time}}.', buttonLabel: 'Сабақты ашу' },
+    ru: { title: 'Напоминание о занятии', body: 'Ваше занятие в Talk Club: {{dayWord}} в {{time}}. {{confirmNote}}', buttonLabel: 'Открыть занятие' },
+    kk: { title: 'Сабақ туралы еске салу', body: 'Talk Club-тағы сабағыңыз: {{dayWord}}, {{time}}. {{confirmNote}}', buttonLabel: 'Сабақты ашу' },
   },
   'session.reminder_soon': {
     ru: { title: 'Скоро начало', body: 'Ваше занятие начнётся через {{hours}} ч ({{time}}).', buttonLabel: 'Как добраться' },

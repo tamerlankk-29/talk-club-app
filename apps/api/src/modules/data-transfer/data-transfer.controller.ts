@@ -7,11 +7,11 @@ import type { Response } from 'express';
 import type { AuthUser } from '../../common/auth/auth-user';
 import { CurrentUser, RequirePermissions } from '../../common/auth/decorators';
 import { DomainError } from '../../common/errors/domain-error';
-import { DataTransferService, EXPORT_DATASETS, ExportDataset, ImportKind, ImportResult } from './data-transfer.service';
+import { DataTransferService, EXPORT_DATASETS, ExportDataset, ImportKind } from './data-transfer.service';
 import { ExportQueryDto, ImportQueryDto } from './dto/data-transfer-http.dto';
 import { ImportJobDto, ImportResultDto } from './dto/data-transfer-http.dto';
 
-const IMPORT_KINDS: ImportKind[] = ['clients', 'altegio-clients', 'altegio-visits', 'altegio-payments'];
+const IMPORT_KINDS: ImportKind[] = ['clients', 'altegio-clients', 'altegio-memberships', 'altegio-visits', 'altegio-payments'];
 
 @ApiTags('Admin · Import & export')
 @Controller('admin')
@@ -37,7 +37,7 @@ export class DataTransferController {
   @ApiConsumes('multipart/form-data')
   @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } })
   @ApiOperation({
-    summary: 'Import clients (CSV/XLSX) or Altegio clients / visits / payments',
+    summary: 'Import clients (CSV/XLSX) or Altegio clients / memberships / visits and upcoming bookings / payments',
     description: 'Clients are matched by phone number (then email), so re-importing never creates duplicates. Use dryRun=true to preview.',
   })
   import(

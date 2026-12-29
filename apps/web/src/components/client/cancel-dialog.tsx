@@ -14,7 +14,8 @@ import { useRefreshClientData } from './session-actions';
 /**
  * Cancellation with the consequences spelled out first:
  * before the deadline the visit returns, after it the client must confirm a
- * late cancellation ("This visit will not be returned").
+ * late cancellation ("This visit will not be returned"), or can't cancel at
+ * all when the club blocks late cancellation.
  */
 export function CancelBookingDialog({ bookingId, open, onOpenChange }: { bookingId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const refresh = useRefreshClientData();
@@ -41,12 +42,17 @@ export function CancelBookingDialog({ bookingId, open, onOpenChange }: { booking
         await preview.refetch();
         return;
       }
+      // …or the club does not allow late cancellation: the dialog now says so.
+      if (errorCode(error) === 'BOOKING_LATE_CANCELLATION_FORBIDDEN') {
+        await Promise.all([preview.refetch(), refresh()]);
+        return;
+      }
       toastError(error);
     },
   });
 
   const p = preview.data;
-  const late = !!p?.isLate;
+  const late = !!p?.isLate && !p.blockedByDeadline;
   return (
     <ConfirmDialog
       open={open}

@@ -1,22 +1,38 @@
-import { Injectable } from '@nestjs/common';
-import { ClientCategory, Prisma } from '@prisma/client';
+import { createHash } from 'node:crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import { Client, ClientCategory, MembershipPlan, Prisma, Teacher } from '@prisma/client';
 import { DateTime } from 'luxon';
 import type { AuthUser } from '../../common/auth/auth-user';
 import { ClockService } from '../../common/clock/clock.service';
 import { DomainError } from '../../common/errors/domain-error';
+import { requestLocale } from '../../common/request-context';
 import { fullName } from '../../common/utils/names';
 import { normalizePhone } from '../../common/utils/phone';
-import { localClock, localDate } from '../../common/utils/time';
-import { PrismaService } from '../../prisma/prisma.service';
+import { formatSessionTime, localClock, localDate } from '../../common/utils/time';
+import { lockRows, PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CatalogService } from '../catalog/catalog.service';
 import { PipelineService, STAGE_LABELS } from '../crm/pipeline.service';
+import { MembershipLedgerService } from '../memberships/membership-ledger.service';
+import { MembershipsService } from '../memberships/memberships.service';
 import { ReportsService } from '../reports/reports.service';
-import { CsvColumn, pick, readTable, Row, toCsv, toXlsx } from './tabular';
+import { SettingsService } from '../settings/settings.service';
+import {
+  parseAmount,
+  parseBalance,
+  parseDateTime,
+  parseDuration,
+  parseMembershipState,
+  parseRecordStatus,
+  parseValidity,
+  visitsInName,
+} from './import-parsing';
+import { IMPORT_TEXTS, ImportTexts } from './import-texts';
+import { CsvColumn, hasColumn, pick, readTable, Row, splitColumns, toCsv, toXlsx } from './tabular';
 
 export const EXPORT_DATASETS = ['clients', 'attendance', 'payments', 'memberships', 'bookings', 'leads', 'revenue'] as const;
 export type ExportDataset = (typeof EXPORT_DATASETS)[number];
-export type ImportKind = 'clients' | 'altegio-clients' | 'altegio-visits' | 'altegio-payments';
+export type ImportKind = 'clients' | 'altegio-clients' | 'altegio-memberships' | 'altegio-visits' | 'altegio-payments';
 
 export interface ImportResult {
   jobId: string;
@@ -26,12 +42,45 @@ export interface ImportResult {
   updated: number;
   skipped: number;
   errors: Array<{ row: number; message: string }>;
+  notes: string[];
+  columns: { recognized: string[]; ignored: string[] };
 }
 
+type Outcome = 'created' | 'updated' | 'skipped';
+
+/** A row that cannot be imported, with a reason for the person importing. */
+class RowError extends Error {}
+
+/** Everything one import run keeps between rows. */
+interface ImportRun {
+  tz: string;
+  dryRun: boolean;
+  actorId: string;
+  now: Date;
+  t: ImportTexts;
+  /** Totals shown under the result */
+  counts: { inactive: number; futureWithVisit: number; futureFree: number; pastUnmarked: number };
+  /** One-off remarks (new teacher, matched plan) */
+  remarks: Set<string>;
+  newSessions: Set<string>;
+  /** Start times in the file by teacher name as written. */
+  starts: Map<string, Set<number>>;
+  /** How often a membership number was met in this file */
+  refs: Map<string, number>;
+  /** Visits a preview would take from each membership */
+  previewVisits: Map<string, number>;
+  teachers: Teacher[];
+  plans: MembershipPlan[];
+}
+
+const IMPORT_REASON = 'Imported from Altegio';
+const MIN_UPCOMING_MINUTES = 30;
+const NOT_CUSTOMER_YET = ['NEW_LEAD', 'CONTACTED', 'INTERESTED', 'TRIAL_BOOKED', 'TRIAL_ATTENDED'];
+
 const A = {
-  firstName: ['first_name', 'firstname', 'Имя', 'First name', 'name', 'Name', 'Клиент', 'Client', 'ФИО', 'Full name'],
+  firstName: ['first_name', 'firstname', 'Имя', 'First name', 'name', 'Name', 'Клиент', 'Client', 'ФИО', 'Full name', 'Имя клиента', 'Client name', 'Владелец', 'Покупатель', 'Owner', 'Buyer'],
   lastName: ['last_name', 'lastname', 'Фамилия', 'Last name', 'Surname'],
-  phone: ['phone', 'Телефон', 'Phone number', 'Номер телефона', 'Мобильный', 'mobile', 'client phone', 'Телефон клиента'],
+  phone: ['phone', 'Телефон', 'Phone number', 'Номер телефона', 'Мобильный', 'mobile', 'client phone', 'Телефон клиента', 'Телефон владельца', 'Телефон покупателя', 'Owner phone', 'Buyer phone'],
   email: ['email', 'E-mail', 'Почта', 'Email address'],
   birthDate: ['birth_date', 'birthday', 'Дата рождения', 'Birth date', 'День рождения'],
   notes: ['notes', 'comment', 'Комментарий', 'Примечание', 'Comments'],
@@ -43,26 +92,45 @@ const A = {
   visits: ['visits', 'Визиты', 'Кол-во визитов', 'Visit count', 'Количество визитов'],
   spent: ['spent', 'Потрачено', 'Сумма', 'Total spent', 'Оплачено'],
   marketing: ['marketing_consent', 'Согласие на рассылку', 'marketing'],
-  date: ['date', 'Дата', 'Дата визита', 'Visit date'],
-  time: ['time', 'Время', 'Start time', 'Время начала'],
-  staff: ['staff', 'teacher', 'Сотрудник', 'Мастер', 'Преподаватель', 'Specialist'],
+  date: ['date', 'Дата', 'Дата визита', 'Visit date', 'Дата и время', 'Дата записи', 'Дата сеанса', 'Date and time', 'Appointment date', 'Дата оплаты', 'Payment date'],
+  time: ['time', 'Время', 'Start time', 'Время начала', 'Время визита', 'Время записи', 'Начало'],
+  deleted: ['Удалена', 'Удалён', 'Удалено', 'Запись удалена', 'deleted'],
+  staff: ['staff', 'teacher', 'Сотрудник', 'Мастер', 'Преподаватель', 'Specialist', 'Специалист', 'Team member'],
   service: ['service', 'Услуга', 'Услуги', 'Session'],
-  status: ['status', 'Статус', 'Статус визита', 'Attendance'],
+  status: ['status', 'Статус', 'Статус визита', 'Статус записи', 'Visit status', 'Attendance', 'Посещение'],
   duration: ['duration', 'Длительность', 'Duration (min)'],
   amount: ['amount', 'Сумма', 'Sum', 'Paid', 'Оплата'],
   method: ['method', 'Способ оплаты', 'Payment method', 'Тип оплаты'],
   description: ['description', 'Назначение', 'Товар', 'Product', 'Абонемент'],
+  membershipNumber: ['Номер абонемента', '№ абонемента', 'Код абонемента', 'Membership number', 'Membership code', 'Номер', '№', 'Код', 'number', 'code'],
+  membershipName: ['Тип абонемента', 'Название абонемента', 'Вид абонемента', 'Абонемент', 'Membership type', 'Membership', 'Тип', 'Название', 'type', 'title'],
+  balance: ['Остаток', 'Баланс', 'Остаток посещений', 'Остаток визитов', 'Остаток занятий', 'Остаток услуг', 'Осталось', 'Осталось посещений', 'Осталось визитов', 'Осталось занятий', 'Текущий баланс', 'Balance', 'Current balance', 'Remaining', 'Visits left', 'Visits remaining'],
+  visitsTotal: ['Всего посещений', 'Количество посещений', 'Количество занятий', 'Посещений', 'Номинал', 'Total visits', 'Visits total'],
+  visitsUsed: ['Использовано', 'Использовано посещений', 'Списано', 'Used', 'Visits used'],
+  validity: ['Действует до', 'Срок действия', 'Срок действия до', 'Действителен до', 'Годен до', 'Дата окончания', 'Дата окончания действия', 'Окончание', 'Истекает', 'Valid until', 'Valid till', 'Validity', 'Validity period', 'Expires', 'Expiration date', 'Expiry date', 'End date'],
+  activatedAt: ['Дата активации', 'Активирован', 'Дата начала', 'Дата начала действия', 'Activation date', 'Activated', 'Start date'],
+  soldAt: ['Дата продажи', 'Дата покупки', 'Продан', 'Дата и время продажи', 'Sale date', 'Date of sale', 'Sold', 'Purchase date', 'Дата'],
+  cost: ['Стоимость', 'Цена', 'Стоимость абонемента', 'Cost', 'Price', 'Сумма'],
 };
 
-function parseDate(value: string, tz: string): DateTime | null {
-  if (!value) return null;
-  for (const fmt of ['yyyy-MM-dd', 'dd.MM.yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd HH:mm', 'dd.MM.yyyy HH:mm', 'dd.MM.yyyy H:mm']) {
-    const dt = DateTime.fromFormat(value.trim(), fmt, { zone: tz });
-    if (dt.isValid) return dt;
-  }
-  const iso = DateTime.fromISO(value.trim(), { zone: tz });
-  return iso.isValid ? iso : null;
-}
+const CLIENT_COLUMNS = [A.firstName, A.lastName, A.phone, A.email, A.birthDate, A.notes, A.level, A.category, A.source, A.tags, A.lastVisit, A.marketing];
+
+/** Columns each import reads, and those it cannot work without. */
+const COLUMNS: Record<ImportKind, { reads: string[][]; needs: Array<[keyof ImportTexts['column'], string[][]]> }> = {
+  clients: { reads: CLIENT_COLUMNS, needs: [['name', [A.firstName]], ['phone', [A.phone, A.email]]] },
+  'altegio-clients': { reads: [...CLIENT_COLUMNS, A.visits, A.spent], needs: [['name', [A.firstName]], ['phone', [A.phone, A.email]]] },
+  'altegio-memberships': {
+    reads: [A.firstName, A.phone, A.membershipNumber, A.membershipName, A.balance, A.visitsTotal, A.visitsUsed, A.validity, A.activatedAt, A.soldAt, A.cost, A.status],
+    needs: [['phone', [A.phone]], ['balance', [A.balance, A.visitsUsed]], ['expiry', [A.validity]]],
+  },
+  'altegio-visits': {
+    reads: [A.firstName, A.phone, A.date, A.time, A.staff, A.service, A.status, A.duration, A.deleted],
+    needs: [['phone', [A.phone]], ['date', [A.date]]],
+  },
+  'altegio-payments': { reads: [A.phone, A.amount, A.date, A.method, A.description], needs: [['phone', [A.phone]], ['amount', [A.amount]], ['date', [A.date]]] },
+};
+
+const words = (text: string) => text.toLowerCase().replace(/ё/g, 'е').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 function mapCategory(value: string): ClientCategory | undefined {
   const v = value.trim().toLowerCase();
@@ -77,11 +145,16 @@ function mapCategory(value: string): ClientCategory | undefined {
 /** CSV/XLSX exports and imports (client lists, Altegio migration). */
 @Injectable()
 export class DataTransferService {
+  private readonly logger = new Logger(DataTransferService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly reports: ReportsService,
     private readonly catalog: CatalogService,
     private readonly pipeline: PipelineService,
+    private readonly memberships: MembershipsService,
+    private readonly ledger: MembershipLedgerService,
+    private readonly settings: SettingsService,
     private readonly audit: AuditService,
     private readonly clock: ClockService,
   ) {}
@@ -248,28 +321,67 @@ export class DataTransferService {
   // ═════════════════ Imports ═════════════════
 
   async import(kind: ImportKind, file: { buffer: Buffer; originalname: string }, dryRun: boolean, actor: AuthUser): Promise<ImportResult> {
-    const rows = await readTable(file.buffer, file.originalname);
+    const t = IMPORT_TEXTS[requestLocale()];
+    const spec = COLUMNS[kind];
+    const reads = spec.reads.flat();
+    const table = await readTable(file.buffer, file.originalname, reads);
+    const { rows } = table;
     if (!rows.length) throw new DomainError('IMPORT_INVALID_FILE', { message: 'The file has no data rows.' });
     if (rows.length > 20_000) throw new DomainError('IMPORT_INVALID_FILE', { message: 'Please split files larger than 20,000 rows.' });
+    const missing = spec.needs.filter(([, options]) => !hasColumn(table.columns, options.flat())).map(([name]) => t.column[name]);
+    if (missing.length) {
+      throw new DomainError('IMPORT_INVALID_FILE', { message: t.missingColumns(missing.join(', '), table.columns.slice(0, 40).join(', ')) });
+    }
     const job = await this.prisma.importJob.create({
       data: { source: kind, fileName: file.originalname, dryRun, totalRows: rows.length, createdById: actor.id },
     });
-    const result: ImportResult = { jobId: job.id, dryRun, total: rows.length, created: 0, updated: 0, skipped: 0, errors: [] };
-    const tz = await this.catalog.defaultTimezone();
-    for (const [index, row] of rows.entries()) {
+    const run: ImportRun = {
+      tz: await this.catalog.defaultTimezone(),
+      dryRun,
+      actorId: actor.id,
+      now: this.clock.now(),
+      t,
+      counts: { inactive: 0, futureWithVisit: 0, futureFree: 0, pastUnmarked: 0 },
+      remarks: new Set(),
+      newSessions: new Set(),
+      starts: new Map(),
+      refs: new Map(),
+      previewVisits: new Map(),
+      teachers: kind === 'altegio-visits' ? await this.prisma.teacher.findMany() : [],
+      plans: kind === 'altegio-memberships' ? await this.prisma.membershipPlan.findMany({ orderBy: { sortOrder: 'asc' } }) : [],
+    };
+    if (kind === 'altegio-visits') this.collectStarts(rows.map((r) => r.data), run);
+    const result: ImportResult = {
+      jobId: job.id,
+      dryRun,
+      total: rows.length,
+      created: 0,
+      updated: 0,
+      skipped: 0,
+      errors: [],
+      notes: [],
+      columns: splitColumns(table.columns, reads),
+    };
+    let rejected = 0;
+    for (const { line, data } of rows) {
       try {
-        const outcome =
-          kind === 'altegio-visits'
-            ? await this.importVisit(row, tz, dryRun)
-            : kind === 'altegio-payments'
-              ? await this.importPayment(row, tz, dryRun)
-              : await this.importClient(row, tz, dryRun, kind === 'altegio-clients');
-        result[outcome] += 1;
+        result[await this.importRow(kind, data, run)] += 1;
       } catch (error) {
         result.skipped += 1;
-        if (result.errors.length < 200) result.errors.push({ row: index + 2, message: (error as Error).message.slice(0, 200) });
+        rejected += 1;
+        if (!(error instanceof RowError)) this.logger.warn(`Import ${job.id}, line ${line}: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`);
+        if (result.errors.length < 200) result.errors.push({ row: line, message: error instanceof RowError ? error.message : t.dbError });
       }
     }
+    const { counts } = run;
+    result.notes = [
+      ...run.remarks,
+      ...(counts.inactive ? [t.inactiveMemberships(counts.inactive)] : []),
+      ...(counts.futureWithVisit ? [t.futureWithVisit(counts.futureWithVisit)] : []),
+      ...(counts.futureFree ? [t.futureWithoutMembership(counts.futureFree)] : []),
+      ...(run.newSessions.size ? [t.sessionsCreated(run.newSessions.size)] : []),
+      ...(counts.pastUnmarked ? [t.pastUnmarked(counts.pastUnmarked)] : []),
+    ];
     await this.prisma.importJob.update({
       where: { id: job.id },
       data: {
@@ -281,8 +393,21 @@ export class DataTransferService {
         finishedAt: this.clock.now(),
       },
     });
-    await this.audit.log({ actor, action: 'data.import', entityType: 'ImportJob', entityId: job.id, newValue: { kind, ...result, errors: result.errors.length } });
+    await this.audit.log({ actor, action: 'data.import', entityType: 'ImportJob', entityId: job.id, newValue: { kind, dryRun, total: result.total, created: result.created, updated: result.updated, skipped: result.skipped, errors: rejected } });
     return result;
+  }
+
+  private importRow(kind: ImportKind, row: Row, run: ImportRun): Promise<Outcome> {
+    switch (kind) {
+      case 'altegio-memberships':
+        return this.importMembership(row, run);
+      case 'altegio-visits':
+        return this.importVisit(row, run);
+      case 'altegio-payments':
+        return this.importPayment(row, run);
+      default:
+        return this.importClient(row, run, kind === 'altegio-clients');
+    }
   }
 
   async jobs() {
@@ -290,7 +415,8 @@ export class DataTransferService {
   }
 
   /** Matches by phone, then email — never creates a duplicate client. Existing data is only filled in, not overwritten. */
-  private async importClient(row: Row, tz: string, dryRun: boolean, altegio: boolean): Promise<'created' | 'updated' | 'skipped'> {
+  private async importClient(row: Row, run: ImportRun, altegio: boolean): Promise<Outcome> {
+    const { tz, dryRun, t } = run;
     let firstName = pick(row, A.firstName);
     let lastName = pick(row, A.lastName);
     if (firstName && !lastName && firstName.includes(' ')) {
@@ -301,9 +427,9 @@ export class DataTransferService {
     const rawPhone = pick(row, A.phone);
     const phone = rawPhone ? normalizePhone(rawPhone) : null;
     const email = pick(row, A.email).toLowerCase() || null;
-    if (!firstName) throw new Error('Missing name');
-    if (rawPhone && !phone) throw new Error(`Invalid phone "${rawPhone}"`);
-    if (!phone && !email) throw new Error('A phone number or email is required to avoid duplicates');
+    if (!firstName) throw new RowError(t.missingName);
+    if (rawPhone && !phone) throw new RowError(t.invalidPhone(rawPhone));
+    if (!phone && !email) throw new RowError(t.phoneOrEmail);
 
     const levelName = pick(row, A.level);
     const level = levelName ? await this.prisma.level.findFirst({ where: { name: { equals: levelName, mode: 'insensitive' } } }) : null;
@@ -311,8 +437,10 @@ export class DataTransferService {
     const source = sourceName
       ? await this.prisma.leadSource.findFirst({ where: { OR: [{ code: sourceName.toUpperCase() }, { name: { equals: sourceName, mode: 'insensitive' } }] } })
       : null;
-    const birth = parseDate(pick(row, A.birthDate), tz);
-    const lastVisit = parseDate(pick(row, A.lastVisit), tz);
+    const birth = parseDateTime(pick(row, A.birthDate), tz);
+    const birthDate = birth ? new Date(`${birth.toISODate()}T00:00:00Z`) : null;
+    const lastVisit = parseDateTime(pick(row, A.lastVisit), tz);
+    const visitCount = altegio ? (parseAmount(pick(row, A.visits)) ?? 0) : 0;
     const notesParts = [pick(row, A.notes)];
     if (altegio) {
       const visits = pick(row, A.visits);
@@ -338,7 +466,7 @@ export class DataTransferService {
             lastName: existing.lastName ?? (lastName || null),
             email: existing.email ?? email,
             phone: existing.phone ?? phone,
-            birthDate: existing.birthDate ?? birth?.toJSDate() ?? null,
+            birthDate: existing.birthDate ?? birthDate,
             levelId: existing.levelId ?? level?.id ?? null,
             sourceId: existing.sourceId ?? source?.id ?? null,
             notes: existing.notes ? (notes && !existing.notes.includes(notes) ? `${existing.notes}\n${notes}` : existing.notes) : notes,
@@ -351,7 +479,7 @@ export class DataTransferService {
             lastName: lastName || null,
             phone,
             email,
-            birthDate: birth ? new Date(`${birth.toISODate()}T00:00:00Z`) : null,
+            birthDate,
             category: mapCategory(pick(row, A.category)),
             levelId: level?.id ?? null,
             sourceId: source?.id ?? null,
@@ -370,62 +498,170 @@ export class DataTransferService {
       await this.pipeline.ensureLead(client.id);
       await this.prisma.clientActivity.create({ data: { clientId: client.id, type: 'client.imported', title: `Imported from ${altegio ? 'Altegio' : 'CSV'}` } });
     }
+    if (altegio && (visitCount > 0 || lastVisit)) await this.placeInFunnel(client.id, client.lastVisitAt, run);
     return existing ? 'updated' : 'created';
   }
 
-  /** Historical visit (Altegio record) → past session + booking + attendance, without touching memberships. */
-  private async importVisit(row: Row, tz: string, dryRun: boolean): Promise<'created' | 'updated' | 'skipped'> {
-    const phone = normalizePhone(pick(row, A.phone));
-    if (!phone) throw new Error('Missing or invalid phone');
+  /** People who already come to the club must not show up in the CRM as new leads. */
+  private async placeInFunnel(clientId: string, lastVisitAt: Date | null, run: ImportRun, hasMembership = false): Promise<void> {
+    const lead = await this.pipeline.ensureLead(clientId);
+    const { inactiveAfterDays } = await this.settings.get('crm');
+    const recent = !!lastVisitAt && lastVisitAt.getTime() > run.now.getTime() - inactiveAfterDays * 86_400_000;
+    const stage = hasMembership || recent ? 'ACTIVE_CLIENT' : 'INACTIVE';
+    // An active membership also brings back someone an earlier file left as inactive.
+    if (NOT_CUSTOMER_YET.includes(lead.stage) || (stage === 'ACTIVE_CLIENT' && lead.stage === 'INACTIVE')) {
+      await this.pipeline.setStage(lead, stage, IMPORT_REASON, run.actorId);
+    }
+  }
+
+  private phoneOf(row: Row, run: ImportRun): string {
+    const raw = pick(row, A.phone);
+    if (!raw) throw new RowError(run.t.missingPhone);
+    const phone = normalizePhone(raw);
+    if (!phone) throw new RowError(run.t.invalidPhone(raw));
+    return phone;
+  }
+
+  private async clientByPhone(phone: string, row: Row): Promise<Client> {
+    const existing = await this.prisma.client.findUnique({ where: { phone } });
+    if (existing) return existing;
+    const [first, ...rest] = (pick(row, A.firstName) || 'Imported client').split(/\s+/);
+    const client = await this.prisma.client.create({ data: { firstName: first, lastName: rest.join(' ') || null, phone, externalRef: 'altegio' } });
+    await this.pipeline.ensureLead(client.id);
+    return client;
+  }
+
+  // ─── Memberships ───
+
+  /** A membership that is still valid and has visits left → the same membership here, with the same balance. */
+  private async importMembership(row: Row, run: ImportRun): Promise<Outcome> {
+    const { t, tz, now } = run;
+    const state = parseMembershipState(pick(row, A.status));
+    const inactive = (): Outcome => {
+      run.counts.inactive += 1;
+      return 'skipped';
+    };
+    if (state === 'INACTIVE') return inactive();
+    const name = pick(row, A.membershipName);
+    const rawBalance = pick(row, A.balance);
+    const listedTotal = parseBalance(pick(row, A.visitsTotal))?.remaining ?? null;
+    const used = parseBalance(pick(row, A.visitsUsed))?.remaining ?? null;
+    const balance = rawBalance
+      ? parseBalance(rawBalance)
+      : listedTotal !== null && used !== null && used <= listedTotal
+        ? { remaining: listedTotal - used, total: listedTotal }
+        : null;
+    if (!balance) throw new RowError(t.noBalance(rawBalance));
+    if (balance.remaining === 0) return inactive();
+
+    const sold = parseDateTime(pick(row, A.soldAt), tz);
+    const activated = parseDateTime(pick(row, A.activatedAt), tz);
+    const rawValidity = pick(row, A.validity);
+    const validity = parseValidity(rawValidity, tz, activated ?? sold);
+    if (!validity) throw new RowError(t.noExpiry(rawValidity));
+    const expiresAt = validity.end.toJSDate();
+    if (expiresAt <= now) return inactive();
+    if (state === 'FROZEN') throw new RowError(t.frozen);
+    if (!name) throw new RowError(t.noMembershipName);
+    const phone = this.phoneOf(row, run);
+
+    const number = pick(row, A.membershipNumber);
+    const key = number ? `altegio:${number}` : `altegio:${phone}:${words(name).join('-')}:${sold?.toISODate() ?? ''}`;
+    const seen = (run.refs.get(key) ?? 0) + 1;
+    run.refs.set(key, seen);
+    const externalRef = seen === 1 ? key : `${key}#${seen}`;
+
+    const visitsTotal = Math.max(balance.total ?? listedTotal ?? visitsInName(name) ?? balance.remaining, balance.remaining);
+    const price = parseAmount(pick(row, A.cost)) ?? 0;
+    const existing = await this.prisma.membership.findUnique({ where: { externalRef }, select: { id: true } });
+    if (existing) {
+      const target = { visitsRemaining: balance.remaining, expiresAt, reason: IMPORT_REASON, actorUserId: run.actorId };
+      const synced = await this.prisma.transaction((tx) => this.memberships.syncExternal(tx, existing.id, target, run.dryRun));
+      if (!synced) throw new RowError(t.usedHere);
+      return synced === 'updated' ? 'updated' : 'skipped';
+    }
+    const starts = (activated ?? validity.start ?? sold)?.toJSDate() ?? now;
+    const startsAt = starts < expiresAt ? starts : now;
+    const plan = await this.planFor(name, visitsTotal, price, Math.max(1, Math.round((expiresAt.getTime() - startsAt.getTime()) / 86_400_000)), run);
+    if (run.dryRun || !plan) return 'created';
+
+    const client = await this.clientByPhone(phone, row);
+    await this.prisma.transaction((tx) =>
+      this.memberships.importExternal(tx, {
+        externalRef,
+        clientId: client.id,
+        plan,
+        planName: name,
+        startsAt,
+        expiresAt,
+        visitsTotal,
+        visitsRemaining: balance.remaining,
+        price,
+        soldAt: sold && sold.toJSDate() <= now ? sold.toJSDate() : null,
+        reason: IMPORT_REASON,
+        actorUserId: run.actorId,
+      }),
+    );
+    await this.placeInFunnel(client.id, client.lastVisitAt, run, true);
+    return 'created';
+  }
+
+  /** The club's plan with the same name (and number of visits), or a hidden plan made for this Altegio type. */
+  private async planFor(name: string, visits: number, price: number, validityDays: number, run: ImportRun): Promise<MembershipPlan | null> {
+    const code = `ALTEGIO-${createHash('sha1').update(words(name).join(' ')).digest('hex').slice(0, 8).toUpperCase()}`;
+    const inName = words(name);
+    const imported = run.plans.find((p) => p.code === code);
+    const own = run.plans.filter((p) => !p.code.startsWith('ALTEGIO-'));
+    const same = own.filter((p) => words(p.name).join(' ') === inName.join(' '));
+    const similar = own.filter((p) => p.visits === visits && words(p.name).every((w) => inName.includes(w)));
+    const match = imported ?? (same.length === 1 ? same[0] : similar.length === 1 ? similar[0] : null);
+    if (match) {
+      run.remarks.add(match === imported ? run.t.planCreated(name) : run.t.planMatched(name, match.name));
+      return match;
+    }
+    run.remarks.add(run.t.planCreated(name));
+    if (run.dryRun) return null;
+    const program = await this.catalog.defaultProgram();
+    const plan = await this.prisma.membershipPlan.create({
+      data: { programId: program.id, code, name, visits, price, validityDays, isActive: false, isPublic: false, sortOrder: 1000 },
+    });
+    run.plans.push(plan);
+    return plan;
+  }
+
+  // ─── Visits and upcoming bookings ───
+
+  /** Altegio record → history (session, booking, attendance; memberships untouched) or, if it is still ahead, a real booking. */
+  private async importVisit(row: Row, run: ImportRun): Promise<Outcome> {
+    const { t, tz } = run;
+    const phone = this.phoneOf(row, run);
     const date = pick(row, A.date);
     const time = pick(row, A.time);
-    const start = parseDate(time && !date.includes(':') ? `${date} ${time}` : date, tz);
-    if (!start) throw new Error(`Invalid date "${date} ${time}"`);
-    const statusRaw = pick(row, A.status).toLowerCase();
-    const status = /(не приш|no.?show|absent|неявк)/.test(statusRaw)
-      ? 'NO_SHOW'
-      : /(отмен|cancel)/.test(statusRaw)
-        ? 'CANCELLED'
-        : 'ATTENDED';
-    const duration = Number(pick(row, A.duration)) || 90;
-    const staff = pick(row, A.staff);
-    if (dryRun) return 'created';
-
-    let client = await this.prisma.client.findUnique({ where: { phone } });
-    if (!client) {
-      const name = pick(row, A.firstName) || 'Imported client';
-      const [first, ...rest] = name.split(/\s+/);
-      client = await this.prisma.client.create({ data: { firstName: first, lastName: rest.join(' ') || null, phone, externalRef: 'altegio' } });
-      await this.pipeline.ensureLead(client.id);
-    }
-    let teacherId: string | null = null;
-    if (staff) {
-      const [first, ...rest] = staff.split(/\s+/);
-      const teacher =
-        (await this.prisma.teacher.findFirst({ where: { firstName: { equals: first, mode: 'insensitive' } } })) ??
-        (await this.prisma.teacher.create({ data: { firstName: first, lastName: rest.join(' ') || null, isActive: false, headline: 'Imported from Altegio' } }));
-      teacherId = teacher.id;
-    }
+    const start = parseDateTime(date, tz, time);
+    if (!start) throw new RowError(t.invalidDate(`${date} ${time}`.trim()));
     const startsAt = start.toJSDate();
-    const program = await this.catalog.defaultProgram();
-    const location = await this.catalog.defaultLocation();
-    let session = await this.prisma.session.findFirst({ where: { startsAt, teacherId } });
-    if (!session) {
-      session = await this.prisma.session.create({
-        data: {
-          programId: program.id,
-          locationId: location.id,
-          teacherId,
-          title: pick(row, A.service) || null,
-          startsAt,
-          endsAt: new Date(startsAt.getTime() + duration * 60_000),
-          capacity: 7,
-          attendanceFinalizedAt: this.clock.now(),
-        },
+    const record = parseRecordStatus(pick(row, A.status), pick(row, A.deleted));
+    if (startsAt > run.now) return this.importUpcoming(row, run, phone, startsAt, record);
+
+    const status = record === 'NO_SHOW' || record === 'CANCELLED' ? record : 'ATTENDED';
+    const knownClient = await this.prisma.client.findUnique({ where: { phone }, select: { id: true } });
+    const knownTeacher = this.findTeacher(pick(row, A.staff), run);
+    if (knownClient) {
+      const here = await this.prisma.booking.findFirst({
+        where: { clientId: knownClient.id, session: { startsAt, ...(knownTeacher ? { teacherId: knownTeacher.id } : {}) } },
+        select: { id: true },
       });
+      if (here) return 'skipped';
     }
-    const existing = await this.prisma.booking.findFirst({ where: { sessionId: session.id, clientId: client.id } });
-    if (existing) return 'skipped';
+    if (status === 'ATTENDED' && record !== 'ATTENDED') run.counts.pastUnmarked += 1;
+    const teacher = knownTeacher ?? (await this.createTeacher(pick(row, A.staff), run));
+    const existing = !teacher && pick(row, A.staff) ? null : await this.prisma.session.findFirst({ where: { startsAt, teacherId: teacher?.id ?? null } });
+    // Checked before anything is saved, so the preview reports the same problems as the import.
+    const minutes = existing ? 0 : await this.freeMinutes(row, run, startsAt, teacher);
+    if (run.dryRun) return 'created';
+
+    const client = await this.clientByPhone(phone, row);
+    const session = existing ?? (await this.createSession(row, run, startsAt, teacher, minutes));
     const booking = await this.prisma.booking.create({
       data: {
         sessionId: session.id,
@@ -436,7 +672,7 @@ export class DataTransferService {
         activeSlot: status === 'CANCELLED' ? null : true,
         bookedAt: startsAt,
         cancelledAt: status === 'CANCELLED' ? startsAt : null,
-        notes: 'Imported from Altegio',
+        notes: IMPORT_REASON,
       },
     });
     if (status !== 'CANCELLED') {
@@ -446,24 +682,207 @@ export class DataTransferService {
     }
     if (status === 'ATTENDED' && (!client.lastVisitAt || client.lastVisitAt < startsAt)) {
       await this.prisma.client.update({ where: { id: client.id }, data: { lastVisitAt: startsAt } });
+      await this.placeInFunnel(client.id, startsAt, run);
     }
     return 'created';
   }
 
+  /**
+   * A booking that is still ahead becomes a real one: it takes a seat and a visit. Altegio
+   * deducts the visit only on arrival, while here it is held from the moment of booking.
+   */
+  private async importUpcoming(row: Row, run: ImportRun, phone: string, startsAt: Date, record: string): Promise<Outcome> {
+    const { t, tz } = run;
+    if (localClock(startsAt, tz) === '00:00') throw new RowError(t.noTime);
+    const when = formatSessionTime(startsAt, tz, requestLocale());
+    const staff = pick(row, A.staff);
+    const knownTeacher = this.findTeacher(staff, run);
+    const sameTime = await this.prisma.session.findMany({ where: { startsAt, status: 'SCHEDULED' } });
+    const candidates = staff ? sameTime.filter((s) => s.teacherId === (knownTeacher?.id ?? '-')) : sameTime;
+    if (candidates.length > 1) throw new RowError(t.manySessions(when));
+    const planned = candidates[0] ?? null;
+
+    const known = await this.prisma.client.findUnique({ where: { phone } });
+    if (known) {
+      const bookings = await this.prisma.booking.findMany({
+        where: { clientId: known.id, session: { startsAt, status: 'SCHEDULED' } },
+        orderBy: { activeSlot: 'asc' },
+      });
+      const here = bookings.find((b) => b.sessionId === planned?.id);
+      if (record === 'CANCELLED') {
+        if (here?.status === 'BOOKED') throw new RowError(t.cancelledThere);
+        return 'skipped';
+      }
+      if (here) {
+        // Cancelled here after the first import, or already transferred.
+        if (record !== 'CONFIRMED' || here.confirmedAt || here.status !== 'BOOKED') return 'skipped';
+        if (!run.dryRun) await this.prisma.booking.update({ where: { id: here.id }, data: { confirmedAt: run.now, confirmationSource: 'SYSTEM' } });
+        return 'updated';
+      }
+      if (bookings.some((b) => b.status === 'BOOKED')) throw new RowError(t.otherSessionThen);
+    } else if (record === 'CANCELLED') {
+      return 'skipped';
+    }
+
+    const teacher = knownTeacher ?? (await this.createTeacher(staff, run));
+    const minutes = planned ? 0 : await this.freeMinutes(row, run, startsAt, teacher);
+    if (!planned) {
+      run.newSessions.add(`${startsAt.toISOString()}|${words(staff).join(' ')}`);
+    }
+    if (run.dryRun) {
+      const membership = known ? await this.membershipFor(known.id, startsAt, run) : null;
+      if (membership) run.previewVisits.set(membership.id, (run.previewVisits.get(membership.id) ?? 0) + 1);
+      run.counts[membership ? 'futureWithVisit' : 'futureFree'] += 1;
+      return 'created';
+    }
+
+    const client = known ?? (await this.clientByPhone(phone, row));
+    const session = planned ?? (await this.createSession(row, run, startsAt, teacher, minutes));
+    const membership = await this.membershipFor(client.id, startsAt, run);
+    await this.prisma.transaction(async (tx) => {
+      await lockRows(tx, 'clients', [client.id]);
+      await lockRows(tx, 'sessions', [session.id]);
+      const booked = await tx.booking.count({ where: { sessionId: session.id, activeSlot: true } });
+      const booking = await tx.booking.create({
+        data: {
+          sessionId: session.id,
+          clientId: client.id,
+          membershipId: membership?.id ?? null,
+          kind: membership ? 'MEMBERSHIP' : 'COMPLIMENTARY',
+          source: 'IMPORT',
+          bookedById: run.actorId,
+          bookedAt: run.now,
+          visitDeducted: !!membership,
+          capacityOverride: booked >= session.capacity,
+          confirmedAt: record === 'CONFIRMED' ? run.now : null,
+          confirmationSource: record === 'CONFIRMED' ? 'SYSTEM' : null,
+          notes: IMPORT_REASON,
+        },
+      });
+      if (membership) {
+        await this.ledger.post(tx, {
+          membershipId: membership.id,
+          type: 'BOOKING',
+          delta: -1,
+          bookingId: booking.id,
+          reason: `${session.title ?? 'Speaking Club'}, ${formatSessionTime(startsAt, tz)}`,
+          createdById: run.actorId,
+          insufficientError: 'BOOKING_NO_VISITS_LEFT',
+        });
+      }
+    });
+    run.counts[membership ? 'futureWithVisit' : 'futureFree'] += 1;
+    return 'created';
+  }
+
+  /** The membership a booking on this date would use: valid on that day, with a visit left, expiring first. */
+  private async membershipFor(clientId: string, startsAt: Date, run: ImportRun) {
+    const rows = await this.prisma.membership.findMany({
+      where: { clientId, status: 'ACTIVE', visitsRemaining: { gt: 0 }, startsAt: { lte: startsAt }, expiresAt: { gte: startsAt } },
+      orderBy: { expiresAt: 'asc' },
+      select: { id: true, visitsRemaining: true },
+    });
+    return rows.find((m) => m.visitsRemaining > (run.previewVisits.get(m.id) ?? 0)) ?? null;
+  }
+
+  /** By full name in any order; by first name only when that leaves exactly one teacher. */
+  private findTeacher(staff: string, run: ImportRun): Teacher | null {
+    const name = words(staff);
+    if (!name.length) return null;
+    const full = run.teachers.filter((x) => words(fullName(x.firstName, x.lastName)).sort().join(' ') === [...name].sort().join(' '));
+    if (full.length) return full[0];
+    const byFirstName = run.teachers.filter((x) => name.includes(words(x.firstName).join(' ')) && (name.length === 1 || !x.lastName));
+    return byFirstName.length === 1 ? byFirstName[0] : null;
+  }
+
+  private async createTeacher(staff: string, run: ImportRun): Promise<Teacher | null> {
+    if (!staff) return null;
+    run.remarks.add(run.t.teacherCreated(staff));
+    if (run.dryRun) return null;
+    const [first, ...rest] = staff.split(/\s+/);
+    const teacher = await this.prisma.teacher.create({ data: { firstName: first, lastName: rest.join(' ') || null, isActive: false, headline: IMPORT_REASON } });
+    run.teachers.push(teacher);
+    return teacher;
+  }
+
+  private async durationOf(row: Row): Promise<number> {
+    return parseDuration(pick(row, A.duration)) ?? (await this.settings.get('sessions')).defaultDurationMinutes;
+  }
+
+  /** When each teacher starts a session according to the file. */
+  private collectStarts(rows: Row[], run: ImportRun): void {
+    const byTeacher = new Map<string, Set<number>>();
+    for (const row of rows) {
+      const staff = pick(row, A.staff);
+      const start = parseDateTime(pick(row, A.date), run.tz, pick(row, A.time));
+      if (!staff || !start) continue;
+      const upcoming = start.toJSDate() > run.now;
+      if (upcoming && parseRecordStatus(pick(row, A.status), pick(row, A.deleted)) === 'CANCELLED') continue;
+      const key = this.findTeacher(staff, run)?.id ?? words(staff).sort().join(' ');
+      const starts = byTeacher.get(key) ?? new Set<number>();
+      byTeacher.set(key, starts.add(start.toMillis()));
+      run.starts.set(staff, starts);
+    }
+  }
+
+  /**
+   * How long the session can last. The file may not say, so a session never runs into the
+   * teacher's next one: sessions an hour apart last an hour, not the default 90 minutes.
+   */
+  private async freeMinutes(row: Row, run: ImportRun, startsAt: Date, teacher: Teacher | null): Promise<number> {
+    const wanted = await this.durationOf(row);
+    const staff = pick(row, A.staff);
+    if (!staff) return wanted;
+    const start = startsAt.getTime();
+    const end = start + wanted * 60_000;
+    const next = [...(run.starts.get(staff) ?? [])].filter((x) => x > start && x < end);
+    let busy = false;
+    if (teacher) {
+      const others = await this.prisma.session.findMany({
+        where: { teacherId: teacher.id, status: 'SCHEDULED', startsAt: { lt: new Date(end) }, endsAt: { gt: startsAt } },
+        select: { startsAt: true },
+      });
+      busy = others.some((s) => s.startsAt <= startsAt);
+      next.push(...others.map((s) => s.startsAt.getTime()).filter((x) => x > start));
+    }
+    const minutes = Math.floor((Math.min(end, ...next) - start) / 60_000);
+    // An upcoming session squeezed into a few minutes means that the two schedules differ.
+    if (busy || (startsAt > run.now && minutes < Math.min(wanted, MIN_UPCOMING_MINUTES))) {
+      throw new RowError(run.t.teacherBusy(teacher ? fullName(teacher.firstName, teacher.lastName) : staff, formatSessionTime(startsAt, run.tz, requestLocale())));
+    }
+    return minutes;
+  }
+
+  private async createSession(row: Row, run: ImportRun, startsAt: Date, teacher: Teacher | null, minutes: number) {
+    const [program, location, sessions] = await Promise.all([this.catalog.defaultProgram(), this.catalog.defaultLocation(), this.settings.get('sessions')]);
+    return this.prisma.session.create({
+      data: {
+        programId: program.id,
+        locationId: location.id,
+        teacherId: teacher?.id ?? null,
+        title: pick(row, A.service) || null,
+        startsAt,
+        endsAt: new Date(startsAt.getTime() + minutes * 60_000),
+        capacity: sessions.defaultCapacity,
+        attendanceFinalizedAt: startsAt <= run.now ? run.now : null,
+      },
+    });
+  }
+
   /** Historical payment → PAID payment record (provider "import"); duplicates are skipped. */
-  private async importPayment(row: Row, tz: string, dryRun: boolean): Promise<'created' | 'updated' | 'skipped'> {
-    const phone = normalizePhone(pick(row, A.phone));
-    if (!phone) throw new Error('Missing or invalid phone');
-    const amount = Math.round(Number(pick(row, A.amount).replace(/[^\d.,-]/g, '').replace(',', '.')));
-    if (!Number.isFinite(amount) || amount <= 0) throw new Error('Invalid amount');
-    const paid = parseDate(pick(row, A.date), tz);
-    if (!paid) throw new Error('Invalid date');
+  private async importPayment(row: Row, run: ImportRun): Promise<Outcome> {
+    const { tz, dryRun, t } = run;
+    const phone = this.phoneOf(row, run);
+    const amount = parseAmount(pick(row, A.amount));
+    if (amount === null || amount <= 0) throw new RowError(t.invalidAmount(pick(row, A.amount)));
+    const paid = parseDateTime(pick(row, A.date), tz, pick(row, A.time));
+    if (!paid) throw new RowError(t.invalidDate(pick(row, A.date)));
     const client = await this.prisma.client.findUnique({ where: { phone } });
-    if (!client) throw new Error(`No client with phone ${phone} — import clients first`);
+    if (!client) throw new RowError(t.noClient(phone));
     const methodRaw = pick(row, A.method).toLowerCase();
     const code = /(kaspi|каспи)/.test(methodRaw) ? 'KASPI' : /(нал|cash)/.test(methodRaw) ? 'CASH' : /(card|карт)/.test(methodRaw) ? 'CARD' : /(перевод|transfer)/.test(methodRaw) ? 'BANK_TRANSFER' : 'OTHER';
     const method = await this.prisma.paymentMethod.findUnique({ where: { code } });
-    if (!method) throw new Error(`Payment method ${code} is not configured`);
+    if (!method) throw new RowError(t.noMethod(code));
     const dayStart = paid.startOf('day').toJSDate();
     const dayEnd = paid.endOf('day').toJSDate();
     const duplicate = await this.prisma.payment.findFirst({ where: { clientId: client.id, amount, paidAt: { gte: dayStart, lte: dayEnd } } });

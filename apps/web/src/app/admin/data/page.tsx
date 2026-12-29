@@ -32,7 +32,8 @@ const DATASETS = [
 const IMPORT_KINDS = [
   { key: 'clients', label: 'Clients (CSV / XLSX)', hint: 'Columns: firstName, lastName, phone, email, birthDate, level, source, notes' },
   { key: 'altegio-clients', label: 'Altegio — clients export', hint: 'The client list exported from Altegio' },
-  { key: 'altegio-visits', label: 'Altegio — visits / records', hint: 'Past visits; matched to clients by phone' },
+  { key: 'altegio-memberships', label: 'Altegio — memberships', hint: 'Valid memberships with the visits that are left. Import clients first' },
+  { key: 'altegio-visits', label: 'Altegio — visits and upcoming bookings', hint: 'Past visits become history, upcoming ones become bookings. Import memberships first' },
   { key: 'altegio-payments', label: 'Altegio — payments', hint: 'Payment history; matched to clients by phone' },
 ];
 
@@ -108,7 +109,7 @@ function ExportPanel() {
       </Card>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {DATASETS.filter((d) => !d.finance || canFinance).map((d) => (
-          <Card key={d.key} className="flex items-center justify-between gap-3">
+          <Card key={d.key} className="flex flex-wrap items-center justify-between gap-3">
             <span className="flex items-center gap-2 font-semibold">
               <FileSpreadsheet className="h-5 w-5 text-brand-700" /> {tr.datasets[d.key] ?? d.label}
             </span>
@@ -174,7 +175,7 @@ function ImportPanel() {
             <Button variant="outline" leftIcon={<Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>
               {tr.chooseFile}
             </Button>
-            <span className="truncate text-sm text-muted">{file ? `${file.name} · ${Math.round(file.size / 1024)} KB` : 'CSV or XLSX, up to 10 MB'}</span>
+            <span className="truncate text-sm text-muted">{file ? `${file.name} · ${Math.round(file.size / 1024)} KB` : tr.fileLimit}</span>
             <input
               ref={fileRef}
               type="file"
@@ -186,8 +187,11 @@ function ImportPanel() {
               }}
             />
           </div>
-          <InlineAlert tone="info">{tr.clientsMatchedPhoneThen}</InlineAlert>
-          <div className="flex gap-2">
+          <InlineAlert tone="info">
+            {tr.clientsMatchedPhoneThen}
+            {kind.startsWith('altegio-') && <p className="mt-1">{tr.importOrder}</p>}
+          </InlineAlert>
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" disabled={!file} loading={busy && !result} onClick={() => run(true)}>
               {tr.previewDryRun}
             </Button>
@@ -246,13 +250,35 @@ function ImportResult({ result }: { result: S<'ImportResultDto'> }) {
           <p className="text-xs text-muted">{tr.skipped}</p>
         </div>
       </div>
-      {result.errors.length > 0 && (
-        <div className="max-h-48 overflow-y-auto rounded-xl bg-danger-50 p-3 text-xs text-danger-700">
-          {result.errors.slice(0, 100).map((e, i) => (
-            <p key={i}>{JSON.stringify(e)}</p>
+      {result.notes.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {result.notes.map((n) => (
+            <li key={n}>{n}</li>
           ))}
+        </ul>
+      )}
+      {result.errors.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-sm font-semibold">{tr.rowsNotImported}</p>
+          <div className="max-h-64 space-y-1 overflow-y-auto rounded-xl bg-danger-50 p-3 text-xs text-danger-700">
+            {result.errors.map((e, i) => (
+              <p key={i}>
+                <span className="font-semibold">{tr.errorRow(e.row)}:</span> {e.message}
+              </p>
+            ))}
+          </div>
         </div>
       )}
+      <div className="space-y-1 text-xs text-muted">
+        <p>
+          <span className="font-semibold">{tr.columnsRead}:</span> {result.columns.recognized.join(', ') || '—'}
+        </p>
+        {result.columns.ignored.length > 0 && (
+          <p>
+            <span className="font-semibold">{tr.columnsIgnored}:</span> {result.columns.ignored.join(', ')}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

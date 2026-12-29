@@ -1,5 +1,6 @@
 import { AttendanceService } from '../../src/modules/attendance/attendance.service';
 import { MembershipsService } from '../../src/modules/memberships/memberships.service';
+import { SettingsService } from '../../src/modules/settings/settings.service';
 import { WaitlistService } from '../../src/modules/waitlist/waitlist.service';
 import { at, Factory, TestClient } from '../helpers/factory';
 import { createTestApp, TestApp } from '../helpers/test-app';
@@ -60,7 +61,30 @@ describe('Booking & membership rules', () => {
     expect(await f.visitsRemaining(m)).toBe(5);
   });
 
-  it('CASE 3 — cancelling after the deadline needs confirmation and the visit is not returned', async () => {
+  it('CASE 3 — after the deadline a client can no longer cancel, but staff can', async () => {
+    const c = await f.client();
+    const m = await f.membership(c.clientId, { visits: 5 });
+    const s = await f.session({ startsAt: at('2026-10-07 18:30') });
+    const { body } = await book(c, s).expect(201);
+
+    t.clock.set(at('2026-10-06 20:01'));
+    const preview = await t.http().get(`/api/bookings/${body.booking.id}/cancellation-preview`).set(c.auth()).expect(200);
+    expect(preview.body).toMatchObject({ canCancel: false, blockedByDeadline: true, isLate: true });
+    const mine = await t.http().get(`/api/bookings/${body.booking.id}`).set(c.auth()).expect(200);
+    expect(mine.body.cancellation).toMatchObject({ canCancel: false, blockedByDeadline: true });
+
+    for (const acknowledgeLate of [false, true]) {
+      const refused = await cancel(c, body.booking.id, { acknowledgeLate }).expect(409);
+      expect(refused.body.error.code).toBe('BOOKING_LATE_CANCELLATION_FORBIDDEN');
+    }
+    expect(await f.visitsRemaining(m)).toBe(4);
+
+    const byStaff = await t.http().post(`/api/admin/bookings/${body.booking.id}/cancel`).set(f.admin.auth()).send({ reason: 'Client is ill', waivePenalty: true }).expect(200);
+    expect(byStaff.body).toMatchObject({ visitReturned: true, visitsRemaining: 5 });
+  });
+
+  it('CASE 3a — when Settings allow late cancellation, it needs confirmation and the visit is not returned', async () => {
+    await t.get(SettingsService).update('cancellation', { lateCancellation: 'LOSE_VISIT' }, null);
     const c = await f.client();
     const m = await f.membership(c.clientId, { visits: 5 });
     const s = await f.session({ startsAt: at('2026-10-07 18:30') });
@@ -77,6 +101,20 @@ describe('Booking & membership rules', () => {
     expect(res.body).toMatchObject({ visitReturned: false, isLate: true, visitsRemaining: 4 });
     expect(res.body.booking.status).toBe('LATE_CANCELLED');
     expect(await f.visitsRemaining(m)).toBe(4);
+    await t.get(SettingsService).update('cancellation', { lateCancellation: 'BLOCK' }, null);
+  });
+
+  it('CASE 3b — the "N hours before" deadline comes from Settings', async () => {
+    await t.get(SettingsService).update('cancellation', { mode: 'HOURS_BEFORE', hoursBefore: 6 }, null);
+    const c = await f.client();
+    await f.membership(c.clientId, { visits: 5 });
+    const s = await f.session({ startsAt: at('2026-10-07 18:30') });
+    const { body } = await book(c, s).expect(201);
+    t.clock.set(at('2026-10-07 12:31'));
+    await cancel(c, body.booking.id).expect(409);
+    t.clock.set(at('2026-10-07 12:30'));
+    await cancel(c, body.booking.id).expect(200);
+    await t.get(SettingsService).update('cancellation', { mode: 'PREVIOUS_DAY_AT', hoursBefore: 24 }, null);
   });
 
   it('CASE 4 — a client who does not attend becomes a no-show and the visit stays used', async () => {

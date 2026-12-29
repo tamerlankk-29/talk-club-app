@@ -55,6 +55,7 @@ export default function TeacherSessionPage() {
   const s = d.session;
   const active = d.participants.filter((p) => p.status !== 'CANCELLED' && p.status !== 'LATE_CANCELLED');
   const unmarked = active.filter((p) => !p.attendance).length;
+  const confirmed = active.filter((p) => p.confirmedAt).length;
   const started = new Date(s.startsAt).getTime() <= Date.now();
 
   return (
@@ -63,6 +64,12 @@ export default function TeacherSessionPage() {
       <Card className="flex flex-wrap items-center gap-3 text-sm">
         <Badge tone="brand">{s.levelLabel}</Badge>
         <span className="font-semibold">{t.participants(active.length, s.capacity)}</span>
+        {d.confirmationEnabled && !started && active.length > 0 && (
+          <>
+            <Badge tone="success">{t.confirmedCount(confirmed)}</Badge>
+            {confirmed < active.length && <Badge tone="warning">{t.notConfirmedCount(active.length - confirmed)}</Badge>}
+          </>
+        )}
         {s.topic && <span className="text-muted">· {s.topic}</span>}
         {d.onlineUrl && (
           <a href={d.onlineUrl} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1 font-semibold text-brand-700">
@@ -95,6 +102,11 @@ export default function TeacherSessionPage() {
                   <p className="text-xs text-muted">
                     {p.level ?? t.levelNotSet} · {p.isFirstVisit ? t.firstVisit : t.visitsBefore(p.visitsBefore)}
                   </p>
+                  {d.confirmationEnabled && !started && (
+                    <Badge className="mt-1" tone={p.confirmedAt ? 'success' : 'warning'}>
+                      {p.confirmedAt ? t.confirmed : t.notConfirmed}
+                    </Badge>
+                  )}
                 </div>
                 {p.kind === 'TRIAL' && <Badge tone="zest">{t.trial}</Badge>}
               </div>

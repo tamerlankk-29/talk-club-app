@@ -7,12 +7,16 @@ import { parseClock, zoned } from '../common/utils/time';
  *   HOURS_BEFORE    — free cancellation until N hours before the start.
  * Optional grace period: a booking cancelled within N minutes of being made is
  * always free (0 = disabled, the default).
+ * After the deadline (lateCancellation):
+ *   BLOCK      — clients can no longer cancel themselves; staff still can (default).
+ *   LOSE_VISIT — clients can cancel, but the visit is not returned.
  */
 export interface CancellationPolicy {
   mode: 'PREVIOUS_DAY_AT' | 'HOURS_BEFORE';
   previousDayTime: string;
   hoursBefore: number;
   graceMinutesAfterBooking: number;
+  lateCancellation: 'BLOCK' | 'LOSE_VISIT';
 }
 
 export interface CancellationAssessment {
@@ -26,6 +30,8 @@ export interface CancellationAssessment {
   visitReturned: boolean;
   /** The session has started — clients can no longer cancel (admins still can). */
   sessionStarted: boolean;
+  /** The deadline has passed and the club does not let clients cancel after it (staff still can). */
+  blockedForClient: boolean;
 }
 
 export function cancellationDeadline(sessionStartsAt: Date, policy: CancellationPolicy, tz: string): Date {
@@ -59,6 +65,7 @@ export function assessCancellation(input: {
     isLate,
     withinGrace,
     sessionStarted,
+    blockedForClient: isLate && input.policy.lateCancellation === 'BLOCK',
     visitReturned: input.visitDeducted && !isLate,
   };
 }
