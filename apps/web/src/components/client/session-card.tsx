@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import type { ClientSession, Session } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth';
 import { fmt } from '@/lib/format';
+import { useClub } from '@/lib/queries';
 import { useT } from '@/lib/i18n';
 import { sessionMessages } from '@/lib/i18n/messages/sessions';
 import { cn } from '@/lib/utils';
@@ -44,6 +45,7 @@ export function SessionAction({ session, size = 'sm', block }: { session: Client
   const [pending, setPending] = useState<{ trial: boolean } | null>(null);
   const t = useT(sessionMessages);
   const b = session.bookability;
+  const cancelBlocked = useClub().data?.policies.cancellation.lateCancellation !== 'LOSE_VISIT';
   // One tap books — unless the client should know something first.
   const needsConfirm = !!b && (!b.freeCancellationAvailable || !!b.levelWarning);
   const start = (trial: boolean) => (needsConfirm ? setPending({ trial }) : book.mutate({ sessionId: session.id, trial }));
@@ -65,8 +67,8 @@ export function SessionAction({ session, size = 'sm', block }: { session: Client
           </InlineAlert>
         )}
         {!b.freeCancellationAvailable && (
-          <InlineAlert tone="warning" icon={<TriangleAlert className="h-5 w-5" />} title={t.noFreeCancel}>
-            {t.noFreeCancelText}
+          <InlineAlert tone="warning" icon={<TriangleAlert className="h-5 w-5" />} title={cancelBlocked ? t.noCancelTitle : t.noFreeCancel}>
+            {cancelBlocked ? t.noCancelText : t.noFreeCancelText}
           </InlineAlert>
         )}
       </div>

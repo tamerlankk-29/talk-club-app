@@ -76,16 +76,28 @@ export class TeacherPortalService {
     const rows = await this.read.findMany({ teacherId, startsAt: range, status: 'SCHEDULED' });
     const ordered = scope === 'past' ? [...rows].reverse() : rows;
     const ctx = await this.read.context(ordered.map((r) => r.id));
-    const unmarked = await this.prisma.booking.groupBy({
-      by: ['sessionId'],
-      where: { sessionId: { in: ordered.map((r) => r.id) }, status: 'BOOKED' },
-      _count: { _all: true },
+    const ids = ordered.map((r) => r.id);
+    const [unmarked, confirmed, confirmation] = await Promise.all([
+      this.prisma.booking.groupBy({ by: ['sessionId'], where: { sessionId: { in: ids }, status: 'BOOKED' }, _count: { _all: true } }),
+      this.prisma.booking.groupBy({
+        by: ['sessionId'],
+        where: { sessionId: { in: ids }, activeSlot: true, confirmedAt: { not: null } },
+        _count: { _all: true },
+      }),
+      this.settings.get('confirmation'),
+    ]);
+    return ordered.map((r) => {
+      const dto = this.read.toDto(r, ctx);
+      const confirmedCount = confirmed.find((c) => c.sessionId === r.id)?._count._all ?? 0;
+      return {
+        ...dto,
+        unmarked: unmarked.find((u) => u.sessionId === r.id)?._count._all ?? 0,
+        confirmationEnabled: confirmation.enabled,
+        confirmed: confirmedCount,
+        notConfirmed: Math.max(0, dto.booked - confirmedCount),
+        attendanceFinalized: !!r.attendanceFinalizedAt,
+      };
     });
-    return ordered.map((r) => ({
-      ...this.read.toDto(r, ctx),
-      unmarked: unmarked.find((u) => u.sessionId === r.id)?._count._all ?? 0,
-      attendanceFinalized: !!r.attendanceFinalizedAt,
-    }));
   }
 
   async session(user: AuthUser, sessionId: string) {
@@ -121,6 +133,7 @@ export class TeacherPortalService {
         now >= row.startsAt.getTime() - cfg.teacherWindowBeforeMinutes * 60_000 &&
         now <= row.endsAt.getTime() + cfg.teacherWindowAfterMinutes * 60_000,
       feedbackEnabled: feedbackCfg.enabled,
+      confirmationEnabled: (await this.settings.get('confirmation')).enabled,
       participants: bookings.map((b) => ({
         bookingId: b.id,
         clientId: b.clientId,
@@ -132,6 +145,7 @@ export class TeacherPortalService {
         kind: b.kind,
         status: b.status,
         attendance: b.attendance ? { status: b.attendance.status, method: b.attendance.method, markedAt: b.attendance.markedAt } : null,
+        confirmedAt: b.confirmedAt,
         visitsBefore: priorMap.get(b.clientId) ?? 0,
         isFirstVisit: (priorMap.get(b.clientId) ?? 0) === 0,
         feedback: b.feedback

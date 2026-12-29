@@ -27,7 +27,11 @@ export default function RulesPage() {
           <Rule icon={<Users />} title={m.groupSize(p.groupSize)} text={m.groupSizeText} />
           <Rule icon={<Ticket />} title={m.validity(p.membershipValidityDays)} text={m.validityText} />
           <Rule icon={<CalendarClock />} title={m.freeCancellation} text={cancellation} />
-          <Rule icon={<UserX />} title={m.lateCancellation} text={m.lateCancellationText} />
+          <Rule
+            icon={<UserX />}
+            title={p.cancellation.lateCancellation === 'BLOCK' ? m.noShow : m.lateCancellation}
+            text={p.cancellation.lateCancellation === 'BLOCK' ? m.lateBlockedText : m.lateCancellationText}
+          />
           {p.waitlist.enabled && <Rule icon={<Hourglass />} title={m.waitlist} text={m.waitlistText(p.waitlist.offerMinutes)} />}
         </div>
       ) : (

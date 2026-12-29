@@ -32,6 +32,7 @@ import {
   MyBookingsDto,
   MyBookingsQueryDto,
   SessionCancellationResultDto,
+  SetConfirmationDto,
 } from './dto/booking.dto';
 
 @ApiTags('Schedule & booking')
@@ -111,7 +112,7 @@ export class BookingsController {
   @ApiOperation({
     summary: 'Cancel a booking',
     description:
-      'Before the deadline the visit is returned. After it, send acknowledgeLate=true (otherwise 409 BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED) and the visit is not returned.',
+      'Before the deadline the visit is returned. After it, clients get 409 BOOKING_LATE_CANCELLATION_FORBIDDEN, or, when Settings allow late cancellation, must send acknowledgeLate=true (otherwise 409 BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED) and the visit is not returned.',
   })
   cancel(
     @Param('id', ParseUUIDPipe) id: string,
@@ -120,6 +121,14 @@ export class BookingsController {
     @CurrentUser() user: AuthUser,
   ): Promise<CancellationResultDto> {
     return this.bookings.cancelByClient(id, acting.clientId, user, dto);
+  }
+
+  @ClientArea()
+  @Post('bookings/:id/confirm')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Confirm "I\'m coming" (opens N hours before the start, see Settings)' })
+  confirm(@Param('id', ParseUUIDPipe) id: string, @ActingClient() acting: ActingClientRef, @CurrentUser() user: AuthUser): Promise<BookingDto> {
+    return this.bookings.confirmByClient(id, acting.clientId, user);
   }
 
   @ClientArea()
@@ -201,6 +210,14 @@ export class AdminBookingsController {
     @CurrentUser() user: AuthUser,
   ): Promise<CancellationResultDto> {
     return this.bookings.cancelByAdmin(id, dto, user);
+  }
+
+  @Post('bookings/:id/confirmation')
+  @HttpCode(200)
+  @RequirePermissions('bookings.manage')
+  @ApiOperation({ summary: 'Mark a booking as confirmed by the client (e.g. by phone), or remove the confirmation' })
+  setConfirmation(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetConfirmationDto, @CurrentUser() user: AuthUser): Promise<BookingDto> {
+    return this.bookings.setConfirmation(id, dto.confirmed, user);
   }
 
   @Post('bookings/:id/move')

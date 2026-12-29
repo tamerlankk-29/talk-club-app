@@ -165,6 +165,14 @@ export class SessionsService {
       },
     });
 
+    if (before.startsAt.getTime() !== startsAt.getTime()) {
+      // "I'm coming" was said about the old time, so clients are asked again.
+      await this.prisma.booking.updateMany({
+        where: { sessionId: id, status: 'BOOKED', confirmedAt: { not: null } },
+        data: { confirmedAt: null, confirmedById: null, confirmationSource: null },
+      });
+    }
+
     const changes: SessionUpdatedEvent['changes'] = [];
     if (before.startsAt.getTime() !== startsAt.getTime() || before.endsAt.getTime() !== endsAt.getTime()) changes.push('time');
     if (before.teacherId !== updated.teacherId) changes.push('teacher');

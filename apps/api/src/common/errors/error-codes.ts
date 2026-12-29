@@ -64,6 +64,11 @@ export const ERROR_CATALOG = {
     status: 409,
     message: 'The cancellation deadline has passed. Please confirm that the visit will not be returned.',
   },
+  BOOKING_LATE_CANCELLATION_FORBIDDEN: {
+    status: 409,
+    message: 'The cancellation deadline has passed, so this booking can no longer be cancelled in the app. Please contact the club.',
+  },
+  BOOKING_CONFIRMATION_NOT_AVAILABLE: { status: 409, message: 'This booking cannot be confirmed right now.' },
   BOOKING_OFFER_RESERVED: { status: 409, message: 'The last seat is reserved for someone on the waitlist.' },
 
   // Waitlist

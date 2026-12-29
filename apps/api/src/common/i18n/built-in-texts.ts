@@ -50,7 +50,7 @@ We are not a traditional language school. People come to Talk Club to **speak** 
 ### Booking & cancellation
 - Book sessions in the app; one visit is reserved from your membership when you book.
 - You can cancel **free of charge until 20:00 on the day before** the session — the visit returns to your membership.
-- A late cancellation (after 20:00 the day before) cancels the booking, but the visit is **not returned**.
+- After 20:00 the day before, the visit is **not returned**. If something urgent comes up, contact the administrator.
 - If you don't come and don't cancel, the booking is marked as a **no-show** and the visit is used.
 
 ### Attendance
@@ -69,7 +69,7 @@ We are not a traditional language school. People come to Talk Club to **speak** 
 ### Запись и отмена
 - Записывайтесь на занятия в приложении: при записи одно посещение резервируется с абонемента.
 - Отменить запись можно **бесплатно до 20:00 накануне** занятия, посещение вернётся на абонемент.
-- При поздней отмене (после 20:00 накануне) запись отменяется, но посещение **не возвращается**.
+- После 20:00 накануне посещение **не возвращается**. Если случилось что-то срочное, напишите администратору.
 - Если вы не пришли и не отменили запись, она отмечается как **неявка**, и посещение списывается.
 
 ### Посещаемость
@@ -88,7 +88,7 @@ We are not a traditional language school. People come to Talk Club to **speak** 
 ### Жазылу және бас тарту
 - Сабаққа қолданбада жазылыңыз: жазылған кезде абонементтен бір келу резервтеледі.
 - Сабақтың **алдындағы күні 20:00-ге дейін тегін** бас тартуға болады, келу абонементке қайтарылады.
-- Кеш бас тартқанда (алдындағы күні 20:00-ден кейін) жазылу жойылады, бірақ келу **қайтарылмайды**.
+- Алдындағы күні 20:00-ден кейін келу **қайтарылмайды**. Шұғыл жағдай болса, әкімшіге жазыңыз.
 - Келмесеңіз және бас тартпасаңыз, жазылу **келмеу** деп белгіленіп, келу есептен шығарылады.
 
 ### Қатысу
@@ -135,9 +135,9 @@ We are not a traditional language school. People come to Talk Club to **speak** 
     kk: 'Кез келген абонемент сатып алған күннен бастап 35 күн жарамды. Келулер қалғанша кез келген ырғақпен қатыса аласыз: бір аптада бір сабақ, келесісінде үшеу.',
   },
   'What happens if I cancel?': { ru: 'Что будет, если я отменю запись?', kk: 'Жазылудан бас тартсам не болады?' },
-  'Cancel before 20:00 on the day before the session and the visit returns to your membership. Later cancellations and no-shows use the visit.': {
-    ru: 'Отмените запись до 20:00 накануне занятия, и посещение вернётся на абонемент. При более поздней отмене или неявке посещение списывается.',
-    kk: 'Сабақтың алдындағы күні 20:00-ге дейін бас тартсаңыз, келу абонементке қайтарылады. Кеш бас тартқанда немесе келмегенде келу есептен шығарылады.',
+  'Cancel before 20:00 on the day before the session and the visit returns to your membership. After that, and if you do not come, the visit is used.': {
+    ru: 'Отмените запись до 20:00 накануне занятия, и посещение вернётся на абонемент. Позже или при неявке посещение списывается.',
+    kk: 'Сабақтың алдындағы күні 20:00-ге дейін бас тартсаңыз, келу абонементке қайтарылады. Одан кейін немесе келмегенде келу есептен шығарылады.',
   },
   'Can I try a session first?': { ru: 'Можно ли сначала попробовать?', kk: 'Алдымен байқап көруге бола ма?' },
   'Yes! A trial session costs 2,000 KZT. Book it in the app or leave a request and we will contact you.': {

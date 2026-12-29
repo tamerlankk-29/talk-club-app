@@ -5,13 +5,21 @@ import { fullName } from '../../common/utils/names';
 import { formatPhone } from '../../common/utils/phone';
 import { TemplateVars } from '../../common/utils/template';
 import { daysBetweenLocal, formatClock, formatLocalDate, formatSessionTime, zoned } from '../../common/utils/time';
+import { confirmationState } from '../../domain/confirmation-policy';
 import { levelRangeLabel } from '../../domain/level-policy';
 import { PrismaService } from '../../prisma/prisma.service';
+import { SettingsService } from '../settings/settings.service';
 
 const DAY_WORDS = { en: ['today', 'tomorrow'], ru: ['сегодня', 'завтра'], kk: ['бүгін', 'ертең'] } as const;
 
 const visitsLeft = (n: number) =>
   localized((l) => (l === 'ru' ? `Осталось визитов: ${n}.` : l === 'kk' ? `Қалған келу саны: ${n}.` : `Visits left: ${n}.`));
+
+const CONFIRM_NOTE: LocalizedText = {
+  en: 'Are you coming? Please confirm in the app.',
+  ru: 'Придёте? Подтвердите, пожалуйста, в приложении.',
+  kk: 'Келесіз бе? Қолданбада растауыңызды сұраймыз.',
+};
 
 const amountText = (n: number) => localized((l) => formatNumber(n, l));
 
@@ -20,6 +28,7 @@ const amountText = (n: number) => localized((l) => formatNumber(n, l));
 export class NotificationVarsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
     private readonly clock: ClockService,
   ) {}
 
@@ -73,12 +82,15 @@ export class NotificationVarsService {
       where: { id: bookingId },
       include: {
         client: true,
+        session: { select: { startsAt: true } },
         membership: { select: { planName: true, visitsRemaining: true } },
         trial: { select: { price: true } },
       },
     });
     if (!b) return null;
     const session = await this.session(b.sessionId);
+    const askToConfirm =
+      b.status === 'BOOKED' && !b.confirmedAt && confirmationState(b.session.startsAt, await this.settings.get('confirmation'), this.clock.now()).isOpen;
     return {
       ...session,
       clientId: b.clientId,
@@ -89,6 +101,7 @@ export class NotificationVarsService {
       planName: b.membership?.planName ?? '',
       visitsRemaining: b.membership?.visitsRemaining ?? '',
       visitsNote: b.membership ? visitsLeft(b.membership.visitsRemaining) : '',
+      confirmNote: askToConfirm ? CONFIRM_NOTE : '',
       amount: typeof b.trial?.price === 'number' ? amountText(b.trial.price) : '',
     };
   }

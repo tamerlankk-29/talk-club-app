@@ -139,7 +139,9 @@ problem (missing secret, dev-only flags enabled, …).
    switch: Russian and Kazakh show the standard translation until you save your own text for that
    language. A text you edit elsewhere (address, plan description) is shown as written in every
    language.
-5. Import existing clients from Altegio (Admin → Import & export) — dry run first.
+5. Move from Altegio (Admin → Import & export): clients, memberships, visits and upcoming bookings,
+   payments, in this order, with a preview before each. Create teachers and the schedule first.
+   See `INTEGRATIONS.md`.
 6. Configure VAPID keys and messaging providers; send a test notification from Admin → Notifications.
 
 ## Production server (single VPS)

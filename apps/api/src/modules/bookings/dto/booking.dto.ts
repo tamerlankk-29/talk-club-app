@@ -66,8 +66,19 @@ export class CancellationInfoDto {
   /** Cancelling now would be a late cancellation */
   isLate: boolean;
   visitWillBeReturned: boolean;
-  /** Clients can still cancel (session not started, booking active) */
+  /** Clients can still cancel (session not started, booking active, deadline rule allows it) */
   canCancel: boolean;
+  /** The deadline has passed and clients can no longer cancel; staff still can */
+  blockedByDeadline: boolean;
+}
+
+export class ConfirmationInfoDto {
+  /** When "I'm coming" was confirmed; null while waiting for an answer */
+  confirmedAt: Date | null;
+  /** The client can confirm right now */
+  canConfirm: boolean;
+  /** When confirmation opens */
+  opensAt: Date;
 }
 
 export class BookingDto {
@@ -94,6 +105,8 @@ export class BookingDto {
   onlineUrlOpensAt: Date | null;
   attendance: AttendanceRefDto | null;
   cancellation: CancellationInfoDto | null;
+  /** Attendance confirmation; null when switched off in Settings or the booking is no longer active */
+  confirmation: ConfirmationInfoDto | null;
   hasFeedback: boolean;
 }
 
@@ -177,6 +190,8 @@ export class CancelBookingDto {
 
 export class CancellationPreviewDto {
   canCancel: boolean;
+  /** The deadline has passed and clients can no longer cancel */
+  blockedByDeadline: boolean;
   isLate: boolean;
   deadline: Date;
   visitWillBeReturned: boolean;
@@ -192,6 +207,12 @@ export class CancellationResultDto {
 }
 
 // ─── Admin ───
+
+export class SetConfirmationDto {
+  /** true — the client is coming (e.g. confirmed by phone); false — remove the confirmation */
+  @IsBoolean()
+  confirmed: boolean;
+}
 
 export class AdminCancelBookingDto {
   /** Return the visit even after the deadline (requires bookings.override) */
@@ -296,6 +317,10 @@ export class ParticipantDto {
   hasFeedback: boolean;
   /** First ever attended session at the club */
   isFirstVisit: boolean;
+  /** When the client (or reception) confirmed that they are coming */
+  confirmedAt: Date | null;
+  @ApiPropertyOptional({ enum: ActorSource, enumName: 'ActorSource', nullable: true })
+  confirmationSource: ActorSource | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
   visitReturned: boolean;
@@ -317,6 +342,10 @@ export class AdminSessionDetailDto {
   isDetached: boolean;
   cancelReason: string | null;
   attendanceFinalizedAt: Date | null;
+  /** Clients are asked to confirm that they are coming (Settings) */
+  confirmationEnabled: boolean;
+  /** Active participants who confirmed */
+  confirmed: number;
   participants: ParticipantDto[];
   cancelled: ParticipantDto[];
   waitlist: WaitlistParticipantDto[];

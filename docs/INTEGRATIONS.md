@@ -157,19 +157,46 @@ the files module instead of `LocalDiskStorage` when that driver is selected.
 
 ## Importing from Altegio (and spreadsheets)
 
-Admin → Import & export → Import accepts CSV (UTF-8, comma or semicolon) or XLSX:
+Admin → Import & export → Import accepts CSV (UTF-8 or Windows-1251; comma, semicolon or tab) or XLSX.
+Import in this order, with a preview (dry run) before each step:
 
 | Kind | What it creates |
 | --- | --- |
 | Clients (CSV/XLSX) | Client profiles — matched by phone (then email), so re-importing updates instead of duplicating |
 | Altegio — clients | Client profiles plus a note with their Altegio visit count and spend |
-| Altegio — visits | Past sessions, bookings and attendance (history only — memberships are untouched) |
+| Altegio — memberships | Memberships that are still valid and have visits left, with the same balance and expiry date |
+| Altegio — visits and upcoming bookings | Past records become history (sessions, bookings, attendance; memberships untouched). Upcoming records become real bookings |
 | Altegio — payments | Historical payment records |
 
 Column names are matched flexibly in English or Russian (e.g. `Phone` / `Телефон`,
 `First name` / `Имя`, `Дата визита`, `Сотрудник`, `Сумма`, `Способ оплаты`). Dates in
 `yyyy-MM-dd`, `dd.MM.yyyy` (optionally with time) are understood. Always run a **dry run**
 first: it reports created / updated / skipped rows and errors without saving.
+
+The header may be preceded by a title or a period. The preview lists the columns that were read
+and those that were ignored; a file without a required column is refused with the list of its
+columns. The aliases are in `data-transfer.service.ts` (`A`), value formats in `import-parsing.ts`.
+
+**Memberships.** Matched by the Altegio number (`memberships.external_ref`). Importing a newer file
+updates the balance and expiry date as long as the membership has not been used here; after that it
+is left alone and reported. Expired, used-up and refunded memberships are counted but not
+transferred; frozen ones and unreadable balances are reported for manual entry. The type is matched
+to a plan by name; otherwise a hidden plan valid for every session is created. No notification is
+sent and no payment is recorded. Sales reports use the original sale date.
+
+**Upcoming bookings.** They join the planned session at the same time with the same teacher, or
+create one. Altegio deducts a visit on arrival while Talk Club holds it from booking, so the import
+takes one visit from the client's membership; without a suitable membership the booking is
+complimentary and counted in the notes. "Confirmed" in Altegio is kept.
+
+**Session length** comes from the duration column, otherwise from Settings; a session never runs into
+the same teacher's next one. An upcoming session that collides with the schedule here is reported.
+
+Teachers are matched by full name (or by a first name only one teacher has). Create the teachers and
+the schedule before importing visits; an unknown name gets a hidden profile, and the preview says so.
+
+People with past visits or a valid membership go to "Active client" / "Inactive" in the CRM, not to
+"New lead".
 
 ## Exports
 

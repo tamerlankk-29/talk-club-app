@@ -812,6 +812,8 @@ model Membership {
   activatedById     String?          @map("activated_by_id") @db.Uuid
   cancelledAt       DateTime?        @map("cancelled_at") @db.Timestamptz(3)
   cancelReason      String?          @map("cancel_reason")
+  /// Membership number in the system it was imported from (e.g. "altegio:123"). NULL for memberships sold here.
+  externalRef       String?          @unique @map("external_ref")
   notes             String?
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -967,6 +969,10 @@ model Booking {
   cancelledById      String?       @map("cancelled_by_id") @db.Uuid
   cancellationSource ActorSource?  @map("cancellation_source")
   cancelReason       String?       @map("cancel_reason")
+  /// The client said "I'm coming" (or the reception confirmed it by phone). Cleared when the session time changes.
+  confirmedAt        DateTime?     @map("confirmed_at") @db.Timestamptz(3)
+  confirmedById      String?       @map("confirmed_by_id") @db.Uuid
+  confirmationSource ActorSource?  @map("confirmation_source")
   notes              String?
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)

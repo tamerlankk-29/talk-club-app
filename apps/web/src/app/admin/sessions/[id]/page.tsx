@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Ban, CalendarClock, CheckCheck, Copy, MapPin, MessageSquareQuote, MoreHorizontal, Pencil, Trash2, UserPlus, Users, Video } from 'lucide-react';
+import { ArrowLeftRight, Ban, CalendarClock, CheckCheck, CircleCheck, CircleX, Copy, MapPin, MessageSquareQuote, MoreHorizontal, Pencil, Trash2, UserPlus, Users, Video } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -148,12 +148,15 @@ function SessionView({ detail }: { detail: Detail }) {
           </div>
         }
       >
+        {detail.confirmationEnabled && !started && !cancelled && active.length > 0 && (
+          <p className="mb-3 text-sm text-muted">{tr.confirmedOf(detail.confirmed, active.length - detail.confirmed)}</p>
+        )}
         {active.length === 0 ? (
           <EmptyState icon={<Users className="h-7 w-7" />} title={tr.noParticipantsYet} />
         ) : (
           <Card padded={false} className="divide-y divide-line/70">
             {active.map((p) => (
-              <ParticipantRow key={p.bookingId} p={p} sessionId={s.id} started={started} cancelled={cancelled} />
+              <ParticipantRow key={p.bookingId} p={p} sessionId={s.id} started={started} cancelled={cancelled} askConfirmation={detail.confirmationEnabled} />
             ))}
           </Card>
         )}
@@ -208,7 +211,19 @@ function Info({ icon, label, value }: { icon: React.ReactNode; label: string; va
   );
 }
 
-function ParticipantRow({ p, sessionId, started, cancelled }: { p: Participant; sessionId: string; started: boolean; cancelled: boolean }) {
+function ParticipantRow({
+  p,
+  sessionId,
+  started,
+  cancelled,
+  askConfirmation,
+}: {
+  p: Participant;
+  sessionId: string;
+  started: boolean;
+  cancelled: boolean;
+  askConfirmation: boolean;
+}) {
   const tr = useT(scheduleMessages);
   const canAttend = useCan('attendance.manage');
   const canBook = useCan('bookings.manage');
@@ -217,6 +232,12 @@ function ParticipantRow({ p, sessionId, started, cancelled }: { p: Participant; 
   const [dialog, setDialog] = useState<'cancel' | 'move' | 'feedback' | null>(null);
   const mark = useMutation({
     mutationFn: (status: AttendanceStatus) => call(api.POST('/api/admin/bookings/{id}/attendance', { params: { path: { id: p.bookingId } }, body: { status } })),
+    onSuccess: () => invalidate(),
+    onError: toastError,
+  });
+  const showConfirmation = askConfirmation && !started && !cancelled && p.status === 'BOOKED';
+  const confirm = useMutation({
+    mutationFn: (confirmed: boolean) => call(api.POST('/api/admin/bookings/{id}/confirmation', { params: { path: { id: p.bookingId } }, body: { confirmed } })),
     onSuccess: () => invalidate(),
     onError: toastError,
   });
@@ -258,6 +279,8 @@ function ParticipantRow({ p, sessionId, started, cancelled }: { p: Participant; 
             </button>
           ))}
         </div>
+      ) : showConfirmation ? (
+        <Badge tone={p.confirmedAt ? 'success' : 'warning'}>{p.confirmedAt ? tr.confirmed : tr.notConfirmed}</Badge>
       ) : (
         <StatusBadge status={p.status} />
       )}
@@ -270,17 +293,25 @@ function ParticipantRow({ p, sessionId, started, cancelled }: { p: Participant; 
             <DropdownMenu.Content align="end" className="z-50 min-w-48 rounded-2xl border border-line bg-white p-1.5 shadow-float">
               {canFeedback && started && (
                 <DropdownMenu.Item className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-sm outline-none data-[highlighted]:bg-brand-50" onSelect={() => setDialog('feedback')}>
-                  <MessageSquareQuote className="h-4 w-4" /> Write feedback
+                  <MessageSquareQuote className="h-4 w-4" /> {tr.writeFeedback}
+                </DropdownMenu.Item>
+              )}
+              {canBook && showConfirmation && (
+                <DropdownMenu.Item
+                  className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-sm outline-none data-[highlighted]:bg-brand-50"
+                  onSelect={() => confirm.mutate(!p.confirmedAt)}
+                >
+                  {p.confirmedAt ? <CircleX className="h-4 w-4" /> : <CircleCheck className="h-4 w-4" />} {p.confirmedAt ? tr.unmarkConfirmed : tr.markConfirmed}
                 </DropdownMenu.Item>
               )}
               {canBook && !started && (
                 <DropdownMenu.Item className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-sm outline-none data-[highlighted]:bg-brand-50" onSelect={() => setDialog('move')}>
-                  <ArrowLeftRight className="h-4 w-4" /> Move to another session
+                  <ArrowLeftRight className="h-4 w-4" /> {tr.moveToAnother}
                 </DropdownMenu.Item>
               )}
               {canBook && (
                 <DropdownMenu.Item className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-sm text-danger-700 outline-none data-[highlighted]:bg-danger-50" onSelect={() => setDialog('cancel')}>
-                  <Trash2 className="h-4 w-4" /> Cancel booking
+                  <Trash2 className="h-4 w-4" /> {tr.cancelBooking}
                 </DropdownMenu.Item>
               )}
             </DropdownMenu.Content>

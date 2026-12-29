@@ -110,7 +110,7 @@ export const DEFAULT_TEMPLATES: DefaultTemplate[] = [
     description: 'Sent the day before a booked session (offset configurable in Settings).',
     category: 'REMINDER',
     title: 'Session reminder',
-    body: 'Your Talk Club session starts {{dayWord}} at {{time}}.',
+    body: 'Your Talk Club session starts {{dayWord}} at {{time}}. {{confirmNote}}',
     buttonLabel: 'View session',
     buttonUrl: '/bookings/{{bookingId}}',
     channels: ['IN_APP', 'PUSH', 'TELEGRAM'],

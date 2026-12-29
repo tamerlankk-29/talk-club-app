@@ -43,6 +43,14 @@ export const SETTINGS_SCHEMAS = {
     previousDayTime: clock,
     hoursBefore: z.number().int().min(0).max(168),
     graceMinutesAfterBooking: z.number().int().min(0).max(120),
+    /** After the deadline: clients can't cancel at all, or can but lose the visit. */
+    lateCancellation: z.enum(['BLOCK', 'LOSE_VISIT']),
+  }),
+  confirmation: z.object({
+    /** Ask booked clients to confirm that they are coming. */
+    enabled: z.boolean(),
+    /** Confirmation opens N hours before the start. */
+    opensHoursBefore: z.number().int().min(1).max(168),
   }),
   sessions: z.object({
     defaultDurationMinutes: z.number().int().min(15).max(480),
@@ -143,7 +151,7 @@ const DEFAULT_RULES = `### Sessions
 ### Booking & cancellation
 - Book sessions in the app; one visit is reserved from your membership when you book.
 - You can cancel **free of charge until 20:00 on the day before** the session — the visit returns to your membership.
-- A late cancellation (after 20:00 the day before) cancels the booking, but the visit is **not returned**.
+- After 20:00 the day before, the visit is **not returned**. If something urgent comes up, contact the administrator.
 - If you don't come and don't cancel, the booking is marked as a **no-show** and the visit is used.
 
 ### Attendance
@@ -184,6 +192,11 @@ export const DEFAULT_SETTINGS: AllSettings = {
     previousDayTime: '20:00',
     hoursBefore: 24,
     graceMinutesAfterBooking: 0,
+    lateCancellation: 'BLOCK',
+  },
+  confirmation: {
+    enabled: true,
+    opensHoursBefore: 24,
   },
   sessions: {
     defaultDurationMinutes: 90,
@@ -271,7 +284,7 @@ export const DEFAULT_SETTINGS: AllSettings = {
       {
         question: 'What happens if I cancel?',
         answer:
-          'Cancel before 20:00 on the day before the session and the visit returns to your membership. Later cancellations and no-shows use the visit.',
+          'Cancel before 20:00 on the day before the session and the visit returns to your membership. After that, and if you do not come, the visit is used.',
       },
       {
         question: 'Can I try a session first?',

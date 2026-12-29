@@ -89,6 +89,19 @@ const F = {
     { key: 'previousDayTime', label: 'Previous-day deadline', type: 'time', hint: 'Used with “until a time on the previous day”' },
     { key: 'hoursBefore', label: 'Hours before', type: 'number', min: 0, max: 168, suffix: 'hours', hint: 'Used with “N hours before”' },
     { key: 'graceMinutesAfterBooking', label: 'Grace period after booking', type: 'number', min: 0, max: 120, suffix: 'min', hint: 'A late booking can still be cancelled free within this time' },
+    {
+      key: 'lateCancellation',
+      label: 'After the deadline',
+      type: 'select',
+      options: [
+        { value: 'BLOCK', label: "Clients can't cancel (staff can)" },
+        { value: 'LOSE_VISIT', label: 'Clients can cancel but lose the visit' },
+      ],
+    },
+  ],
+  confirmation: [
+    { key: 'enabled', label: 'Ask clients to confirm that they are coming', type: 'boolean' },
+    { key: 'opensHoursBefore', label: 'Confirmation opens', type: 'number', min: 1, max: 168, suffix: 'hours before the start', hint: 'Bookings made after this moment count as confirmed' },
   ],
   sessions: [
     { key: 'defaultDurationMinutes', label: 'Default length', type: 'number', min: 15, suffix: 'min' },
@@ -222,6 +235,7 @@ function Settings() {
                 <>
                   <SettingsGroupForm group="booking" value={s.booking} fields={F.booking} title={tr.bookingRules} />
                   <SettingsGroupForm group="cancellation" value={s.cancellation} fields={F.cancellation} title={tr.cancellationPolicy} description={tr.changesApplyFutureDeadlines} />
+                  <SettingsGroupForm group="confirmation" value={s.confirmation} fields={F.confirmation} title={tr.confirmation} description={tr.confirmationText} />
                 </>
               )}
               {section === 'sessions' && s && (

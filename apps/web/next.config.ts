@@ -36,6 +36,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   output: 'standalone',
+  // Importing a large Altegio file takes longer than the default 30 seconds.
+  experimental: { proxyTimeout: 10 * 60_000 },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_URL}/api/:path*` }];
   },
