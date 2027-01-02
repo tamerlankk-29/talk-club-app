@@ -8,7 +8,7 @@ the end-to-end scenarios are covered by integration tests (see [TESTING.md](TEST
 ## Club and sessions
 
 - Location: Talk Club, Zheltoksan Street 118, offices 314–316, Almaty (timezone Asia/Almaty). Rooms: Office 314, 315, 316.
-- Opening hours ⚙️: Monday–Saturday 12:30–20:00, Sunday closed (Admin → Settings → Location & rooms).
+- Opening hours ⚙️: Monday–Saturday 12:30–20:00, Sunday 12:30–15:30 (Admin → Settings → Location & rooms).
 - A session lasts 90 minutes ⚙️ and holds up to 7 participants ⚙️. Saving a session warns (without blocking) when the room is too small, the teacher isn't marked available or is inactive, or the time is outside opening hours.
 - A room or a teacher can never be in two overlapping sessions — enforced by the database, not just the UI.
 - Weekly **templates** (e.g. Mon/Wed/Fri 18:30, Office 314, Intermediate, Joseph) generate sessions 4 weeks ahead ⚙️, every night. Editing a template updates future generated sessions that were not edited by hand; sessions with bookings are never deleted by a template change.

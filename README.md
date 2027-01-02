@@ -109,7 +109,7 @@ These exist only in the development seed. Never run the seed against a real data
 - [Deployment](docs/DEPLOYMENT.md) — environments, Docker, configuration, backups, go-live checklist
 - [Testing](docs/TESTING.md) — test strategy and how to run the suites
 - [Security & privacy](docs/SECURITY.md) — auth, permissions, data protection
-- [Admin guide](docs/ADMIN_GUIDE.md) — everyday tasks for club staff
+- [Admin guide](docs/ADMIN_GUIDE.md) ([по-русски](docs/ADMIN_GUIDE_RU.md)) — everyday tasks for club staff
 
 ## Repository layout
 
