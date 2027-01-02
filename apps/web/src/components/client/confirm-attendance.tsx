@@ -7,12 +7,16 @@ import { InlineAlert } from '@/components/ui/feedback';
 import { toast, toastError } from '@/components/ui/toast';
 import { api, call } from '@/lib/api/client';
 import type { Booking } from '@/lib/api/types';
+import { fmt } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { sessionMessages } from '@/lib/i18n/messages/sessions';
 import { useRefreshClientData } from './session-actions';
 
-/** "Are you coming?" with one button; after the answer, a short note that it was received. */
-export function ConfirmAttendance({ booking }: { booking: Booking }) {
+/**
+ * "Are you coming?" with one button; after the answer, a short note that it was received.
+ * When the club opened cancellation (snowfall, traffic), "I'm not coming" is offered next to it.
+ */
+export function ConfirmAttendance({ booking, onCancel }: { booking: Booking; onCancel: () => void }) {
   const t = useT(sessionMessages);
   const refresh = useRefreshClientData();
   const confirm = useMutation({
@@ -24,6 +28,7 @@ export function ConfirmAttendance({ booking }: { booking: Booking }) {
     onError: toastError,
   });
   const c = booking.confirmation;
+  const openUntil = booking.cancellation?.canCancel && !booking.cancellation.isLate ? booking.session.cancellationOpenUntil : null;
   if (c?.confirmedAt) {
     return (
       <InlineAlert tone="success" icon={<CircleCheck className="h-5 w-5" />}>
@@ -34,10 +39,20 @@ export function ConfirmAttendance({ booking }: { booking: Booking }) {
   if (!c?.canConfirm) return null;
   return (
     <InlineAlert tone="brand" icon={<CircleHelp className="h-5 w-5" />} title={t.areYouComing}>
-      <p>{t.areYouComingText}</p>
-      <Button className="mt-3" loading={confirm.isPending} onClick={() => confirm.mutate()}>
-        {t.yesComing}
-      </Button>
+      <p>
+        {openUntil ? t.comingOrCancel(fmt.time(openUntil)) : t.areYouComingText}
+        {openUntil && booking.cancellation?.visitWillBeReturned && ` ${t.visitComesBack}`}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button loading={confirm.isPending} onClick={() => confirm.mutate()}>
+          {t.yesComing}
+        </Button>
+        {openUntil && (
+          <Button variant="outline" onClick={onCancel}>
+            {t.notComing}
+          </Button>
+        )}
+      </div>
     </InlineAlert>
   );
 }

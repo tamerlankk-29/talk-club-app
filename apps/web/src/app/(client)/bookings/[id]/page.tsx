@@ -237,7 +237,7 @@ function Details({ booking }: { booking: Booking }) {
         <SessionSummary booking={booking} />
       </Card>
 
-      {upcoming && <ConfirmAttendance booking={booking} />}
+      {upcoming && <ConfirmAttendance booking={booking} onCancel={() => setCancelOpen(true)} />}
 
       {booking.kind === 'TRIAL' && upcoming && <TrialPaymentNotice />}
 

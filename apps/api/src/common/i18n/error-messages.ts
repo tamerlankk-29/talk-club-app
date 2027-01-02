@@ -205,6 +205,10 @@ const ERROR_TRANSLATIONS: Record<string, Translations> = {
     kk: 'Сыйымдылық жазылған клиенттер санынан аз бола алмайды.',
   },
   'This session is already cancelled.': { ru: 'Это занятие уже отменено.', kk: 'Бұл сабақ болдырылмаған.' },
+  'It is too late to open cancellation: choose a time closer to the start.': {
+    ru: 'Открыть отмену уже поздно: выберите время ближе к началу занятия.',
+    kk: 'Бас тартуды ашуға кеш: сабақтың басталуына жақынырақ уақытты таңдаңыз.',
+  },
   'This session has already finished.': { ru: 'Это занятие уже закончилось.', kk: 'Бұл сабақ аяқталды.' },
 
   // Memberships

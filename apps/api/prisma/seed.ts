@@ -13,8 +13,8 @@
  *     admin@talkclub.kz      Admin
  *     manager@talkclub.kz    Manager
  *     marketing@talkclub.kz  Marketing
- *     michael@talkclub.kz    Teacher (Michael)
- *     kevin@talkclub.kz      Teacher (Kevin)
+ *     kirill@talkclub.kz     Teacher (Kirill)
+ *     joseph@talkclub.kz     Teacher (Joseph)
  *   Client: phone +7 701 555 01 01 (SMS code is shown in dev mode)
  *           or tamerlan@example.com + password "Client2026!"
  *   Parent with a child profile: +7 701 555 01 10 / aigerim@example.com + "Client2026!"
@@ -60,6 +60,7 @@ async function seed(app: INestApplicationContext): Promise<void> {
   const { PrismaService } = await import('../src/prisma/prisma.service');
   const { ClockService } = await import('../src/common/clock/clock.service');
   const { ensureBaseline } = await import('../src/database/baseline');
+  const { createClubSchedule } = await import('../src/database/club-schedule');
   const { hashPassword } = await import('../src/modules/auth/password');
   const { AuthContextService } = await import('../src/modules/auth/auth-context.service');
   const { PaymentsService } = await import('../src/modules/payments/payments.service');
@@ -117,22 +118,6 @@ async function seed(app: INestApplicationContext): Promise<void> {
 
   console.log('• Reference data');
   const base = await ensureBaseline(prisma);
-  await prisma.membershipPlan.upsert({
-    where: { programId_code: { programId: base.programId, code: 'BUSINESS' } },
-    create: {
-      programId: base.programId,
-      code: 'BUSINESS',
-      name: 'BUSINESS CLUB',
-      description: 'Eight Business Club sessions: meetings, negotiations, presentations and networking in English.',
-      visits: 8,
-      price: 32_000,
-      validityDays: 35,
-      clientCategories: ['ADULT', 'BUSINESS'],
-      sortOrder: 4,
-      groupTypes: { create: { groupTypeId: base.groupTypes.business } },
-    },
-    update: {},
-  });
   await prisma.program.upsert({
     where: { slug: 'math-club' },
     create: { slug: 'math-club', name: 'Math Club', description: 'Future program — hidden from clients until launch.', color: '#0EA5E9', isActive: false, isVisibleToClients: false, sortOrder: 1 },
@@ -160,80 +145,20 @@ async function seed(app: INestApplicationContext): Promise<void> {
   const admin = (await authContext.load(adminUser.id, null)).user!;
   void owner;
 
-  // ─── Teachers ───
-  console.log('• Teachers');
+  // ─── Teachers and weekly schedule: the club's own, clients are made up ───
+  console.log('• Teachers and recurring schedule');
   const L = base.levels;
-  const teacherDefs = [
-    { key: 'michael', firstName: 'Michael', lastName: 'Carter', country: 'USA', from: 'Elementary', to: 'Intermediate', login: true, headline: 'Native English Speaker · Speaking Club', bio: 'Michael is from Chicago and has been teaching conversational English for eight years. He loves debates about films, travel and technology.', specialization: 'Speaking Club, pronunciation' },
-    { key: 'kevin', firstName: 'Kevin', lastName: 'Brooks', country: 'United Kingdom', from: 'Intermediate', to: 'Advanced', login: true, headline: 'Native English Speaker · IELTS speaking', bio: 'Kevin grew up in Manchester. He helps students sound natural and confident, with a special focus on IELTS speaking topics.', specialization: 'Speaking Club, IELTS speaking' },
-    { key: 'haven', firstName: 'Haven', lastName: 'Miller', country: 'Canada', from: 'Pre-Intermediate', to: 'Upper-Intermediate', login: false, headline: 'Native English Speaker · Speaking Club', bio: 'Haven is from Vancouver. Expect games, role-plays and lots of laughter — and a lot of speaking time for everyone.', specialization: 'Speaking Club, idioms and slang' },
-    { key: 'dante', firstName: 'Dante', lastName: 'Rossi', country: 'Australia', from: 'Upper-Intermediate', to: 'Advanced', login: false, headline: 'Native English Speaker · Business English', bio: 'Dante spent ten years in consulting in Sydney. He runs the Business Club: meetings, negotiations and presentations.', specialization: 'Business Club' },
-    { key: 'sarah', firstName: 'Sarah', lastName: "O'Neill", country: 'Ireland', from: 'Beginner', to: 'Pre-Intermediate', login: false, headline: 'Native English Speaker · Kids & Teens', bio: 'Sarah makes English fun for younger learners with storytelling and games.', specialization: 'Teens Club, Kids Club' },
-    { key: 'james', firstName: 'James', lastName: 'Walker', country: 'USA', from: 'Intermediate', to: 'Advanced', login: false, headline: 'Native English Speaker · Online sessions', bio: 'James joined Talk Club this month and leads our online Speaking Club sessions.', specialization: 'Online Speaking Club' },
-  ];
-  const teachers: Record<string, { id: string; userId: string | null }> = {};
-  for (const [index, t] of teacherDefs.entries()) {
-    const user = t.login ? await staffUser(`${t.key}@talkclub.kz`, `${t.firstName} ${t.lastName}`, [ROLE_KEYS.TEACHER]) : null;
-    const row = await prisma.teacher.create({
-      data: {
-        firstName: t.firstName,
-        lastName: t.lastName,
-        userId: user?.id ?? null,
-        country: t.country,
-        nativeLanguage: 'English',
-        englishLevel: 'Native',
-        headline: t.headline,
-        bio: t.bio,
-        specialization: t.specialization,
-        levelFromId: L[t.from],
-        levelToId: L[t.to],
-        sessionRate: 8000 + index * 500,
-        sortOrder: index,
-        availability: [1, 2, 3, 4, 5, 6].map((day) => ({ day, from: '12:30', to: '20:00' })),
-      },
-    });
-    teachers[t.key] = { id: row.id, userId: user?.id ?? null };
-  }
-  const teacherActor = async (key: string) => (teachers[key].userId ? (await authContext.load(teachers[key].userId!, null)).user! : admin);
-
-  // ─── Weekly schedule (recurring templates) ───
-  console.log('• Recurring schedule');
-  const R = base.rooms;
   const G = base.groupTypes;
-  const validFrom = start.toISODate() as string;
-  const templateDefs = [
-    { teacher: 'michael', days: [1, 3, 5], time: '13:00', room: R['314'], min: 'Elementary', max: 'Pre-Intermediate', group: G.speaking },
-    { teacher: 'haven', days: [1, 3], time: '15:00', room: R['316'], min: 'Pre-Intermediate', max: null, group: G.speaking },
-    { teacher: 'sarah', days: [2, 4], time: '15:00', room: R['315'], min: null, max: null, group: G.teens, title: 'Teens Club' },
-    { teacher: 'sarah', days: [6], time: '12:30', room: R['316'], min: null, max: null, group: G.kids, title: 'Kids Club' },
-    { teacher: 'kevin', days: [2, 4, 6], time: '16:45', room: R['314'], min: 'Intermediate', max: 'Upper-Intermediate', group: G.speaking },
-    { teacher: 'michael', days: [1], time: '18:30', room: R['314'], min: 'Pre-Intermediate', max: null, group: G.speaking },
-    { teacher: 'michael', days: [3, 5], time: '18:30', room: R['314'], min: 'Intermediate', max: 'Intermediate', group: G.speaking },
-    { teacher: 'haven', days: [1, 3, 5], time: '18:30', room: R['315'], min: 'Upper-Intermediate', max: 'Advanced', group: G.speaking },
-    { teacher: 'dante', days: [2, 4], time: '18:30', room: R['316'], min: 'Upper-Intermediate', max: null, group: G.business, title: 'Business Club' },
-    { teacher: 'kevin', days: [6], time: '14:30', room: R['315'], min: 'Advanced', max: null, group: G.speaking, title: 'Advanced Discussion' },
-    { teacher: 'james', days: [2, 4], time: '13:00', room: null, min: 'Intermediate', max: null, group: G.speaking, title: 'Online Speaking Club', online: true },
-  ];
-  for (const t of templateDefs) {
-    await sessions.createTemplate(
-      {
-        teacherId: teachers[t.teacher].id,
-        roomId: t.room,
-        groupTypeId: t.group,
-        levelMinId: t.min ? L[t.min] : null,
-        levelMaxId: t.max ? L[t.max] : null,
-        title: t.title ?? null,
-        daysOfWeek: t.days,
-        startTime: t.time,
-        durationMinutes: 90,
-        capacity: 7,
-        format: t.online ? 'ONLINE' : 'OFFLINE',
-        onlineUrl: t.online ? 'https://meet.google.com/talk-club-online' : null,
-        validFrom,
-      },
-      admin,
-    );
+  const clubTeachers = await createClubSchedule(prisma, base, start.toISODate() as string);
+  const teachers: Record<string, { id: string; userId: string | null }> = {};
+  for (const [name, id] of Object.entries(clubTeachers)) {
+    const key = name.toLowerCase();
+    const user = ['kirill', 'joseph'].includes(key) ? await staffUser(`${key}@talkclub.kz`, name, [ROLE_KEYS.TEACHER]) : null;
+    if (user) await prisma.teacher.update({ where: { id }, data: { userId: user.id } });
+    teachers[key] = { id, userId: user?.id ?? null };
   }
+  const teacherActor = async (key: string) => (teachers[key]?.userId ? (await authContext.load(teachers[key].userId!, null)).user! : admin);
+
   for (let w = 0; w <= 5; w += 1) {
     travel(start.plus({ weeks: w }).minus({ days: 1 }));
     await sessions.generateAll();
@@ -395,9 +320,9 @@ async function seed(app: INestApplicationContext): Promise<void> {
 
   console.log('• Memberships & payments');
   const planFor: Record<string, string> = {
-    anna: 'INTENSIVE', diana: 'LITE', alex: 'STANDARD', maria: 'LITE', timur: 'BUSINESS', aigerim: 'LITE', nurlan: 'STANDARD', dinara: 'STANDARD',
-    ivan: 'LITE', olga: 'STANDARD', asel: 'STANDARD', yerlan: 'BUSINESS', kamila: 'STANDARD', sanzhar: 'LITE', alina: 'INTENSIVE', bekzat: 'STANDARD',
-    dariya: 'LITE', adil: 'STANDARD', zarina: 'STANDARD', ruslan: 'LITE', saule: 'LITE', arman: 'STANDARD', ainur: 'INTENSIVE', dmitriy: 'BUSINESS',
+    anna: 'INTENSIVE', diana: 'LITE', alex: 'STANDARD', maria: 'LITE', timur: 'STANDARD', aigerim: 'LITE', nurlan: 'STANDARD', dinara: 'STANDARD',
+    ivan: 'LITE', olga: 'STANDARD', asel: 'STANDARD', yerlan: 'STANDARD', kamila: 'STANDARD', sanzhar: 'LITE', alina: 'INTENSIVE', bekzat: 'STANDARD',
+    dariya: 'LITE', adil: 'STANDARD', zarina: 'STANDARD', ruslan: 'LITE', saule: 'LITE', arman: 'STANDARD', ainur: 'INTENSIVE', dmitriy: 'STANDARD',
     karina: 'STANDARD', maksat: 'STANDARD',
   };
   for (const p of people.filter((x) => x.key.startsWith('member'))) {
@@ -497,8 +422,6 @@ async function seed(app: INestApplicationContext): Promise<void> {
         const rank = levelRanks.get(L[c.def.level])!;
         if (rank < minRank - 10 || rank > maxRank + 10) return false;
         if (categories.length && !categories.includes(c.def.category ?? 'ADULT')) return false;
-        if (s.format === 'ONLINE' && c.def.format !== 'ONLINE') return false;
-        if (s.format === 'OFFLINE' && c.def.format === 'ONLINE') return false;
         const likes = (c.def.days ?? []).includes(weekday) && (c.def.times ?? []).includes(slot);
         return likes ? chance(c.def.activity * 0.9) : chance(c.def.activity * 0.12);
       }),
@@ -539,7 +462,7 @@ async function seed(app: INestApplicationContext): Promise<void> {
     }
     // The teacher marks attendance right after the session.
     travel(sStart.plus({ minutes: 95 }));
-    const teacherKey = Object.entries(teachers).find(([, t]) => t.id === s.teacherId)?.[0] ?? 'michael';
+    const teacherKey = Object.entries(teachers).find(([, t]) => t.id === s.teacherId)?.[0] ?? '';
     const actor = await teacherActor(teacherKey);
     const active = await prisma.booking.findMany({ where: { sessionId: s.id, status: 'BOOKED' } });
     if (active.length) {
@@ -570,7 +493,7 @@ async function seed(app: INestApplicationContext): Promise<void> {
   }
   console.log(`  ${pastSessions.length} past sessions, ${booked} bookings`);
 
-  // ─── Tamerlan: the specification example (5 / 8 visits left, next session with Michael at 18:30) ───
+  // ─── Tamerlan: the specification example (5 / 8 visits left, next session with Joseph at 18:30) ───
   const nextSession = async (teacherKey: string, hour: number, minute: number, after: DateTime) => {
     const candidates = await prisma.session.findMany({
       where: { teacherId: teachers[teacherKey].id, status: 'SCHEDULED', startsAt: { gt: after.toJSDate() } },
@@ -588,7 +511,7 @@ async function seed(app: INestApplicationContext): Promise<void> {
   const tamerlanActor = { id: t.userId!, displayName: 'Tamerlan' } as never;
   const book = (sessionId: string) =>
     bookings.book({ sessionId, clientId: t.id, kind: 'MEMBERSHIP', source: 'CLIENT', actor: { userId: t.userId, source: 'CLIENT' } });
-  const cancelledSession = await nextSession('michael', 18, 30, tamerlanPurchase);
+  const cancelledSession = await nextSession('joseph', 18, 30, tamerlanPurchase);
   if (cancelledSession) {
     // Booked and cancelled in time → the visit came back.
     const deadline = DateTime.fromJSDate(cancelledSession.startsAt, { zone: TZ }).minus({ days: 1 }).set({ hour: 17 });
@@ -599,11 +522,11 @@ async function seed(app: INestApplicationContext): Promise<void> {
       await bookings.cancelByClient(b1.booking.id, t.id, tamerlanActor, {}).catch(() => undefined);
     }
   }
-  const kevinSession = await nextSession('kevin', 16, 45, tamerlanPurchase.plus({ days: 1 }));
-  const mondaySession = kevinSession ? await nextSession('michael', 18, 30, DateTime.fromJSDate(kevinSession.startsAt, { zone: TZ })) : null;
+  const firstSession = await nextSession('arseniy', 14, 30, tamerlanPurchase.plus({ days: 1 }));
+  const secondSession = firstSession ? await nextSession('joseph', 18, 30, DateTime.fromJSDate(firstSession.startsAt, { zone: TZ })) : null;
   for (const [session, teacherKey, comment] of [
-    [kevinSession, 'kevin', 'Good participation today. Try using more complex linking phrases.'],
-    [mondaySession, 'michael', null],
+    [firstSession, 'arseniy', 'Good participation today. Try using more complex linking phrases.'],
+    [secondSession, 'joseph', null],
   ] as const) {
     if (!session || session.startsAt > realNow.minus({ hours: 2 }).toJSDate()) continue;
     const s0 = DateTime.fromJSDate(session.startsAt, { zone: TZ });
@@ -617,10 +540,10 @@ async function seed(app: INestApplicationContext): Promise<void> {
       await feedback.upsert(b.booking.id, { participation: 5, fluency: 4, vocabulary: 3, confidence: 4, comment }, actor).catch(() => undefined);
     }
   }
-  const nextMichael = await nextSession('michael', 18, 30, realNow);
-  if (nextMichael) {
+  const nextJoseph = await nextSession('joseph', 18, 30, realNow);
+  if (nextJoseph) {
     travel(realNow.minus({ hours: 20 }));
-    await book(nextMichael.id).catch(() => undefined);
+    await book(nextJoseph.id).catch(() => undefined);
   }
 
   // ─── Upcoming bookings (the next week) ───
@@ -633,13 +556,13 @@ async function seed(app: INestApplicationContext): Promise<void> {
   });
   for (const s of upcoming) {
     const categories = s.groupType?.clientCategories ?? [];
-    const pool = shuffle(regulars.filter((c) => (!categories.length || categories.includes(c.def.category ?? 'ADULT')) && (s.format === 'ONLINE') === (c.def.format === 'ONLINE')));
+    const pool = shuffle(regulars.filter((c) => (!categories.length || categories.includes(c.def.category ?? 'ADULT'))));
     for (const c of pool.slice(0, 2 + Math.floor(rand() * 4))) {
       await bookings.book({ sessionId: s.id, clientId: c.id, kind: 'MEMBERSHIP', source: 'CLIENT', actor: { userId: c.userId, source: 'CLIENT' } }).catch(() => undefined);
     }
   }
   // One popular session: full, with two people on the waitlist.
-  const popular = upcoming.find((s) => s.teacherId === teachers.haven.id && DateTime.fromJSDate(s.startsAt, { zone: TZ }).hour === 18);
+  const popular = upcoming.find((s) => s.teacherId === teachers.joseph.id && DateTime.fromJSDate(s.startsAt, { zone: TZ }).hour === 18);
   if (popular) {
     for (const c of shuffle(regulars)) {
       const seats = await prisma.booking.count({ where: { sessionId: popular.id, activeSlot: true } });
@@ -666,7 +589,7 @@ async function seed(app: INestApplicationContext): Promise<void> {
   travel(realNow.minus({ days: 1 }).set({ hour: 19 }));
   await bookings.book({ sessionId: trialSession.id, clientId: clients.aruzhan.id, kind: 'TRIAL', source: 'CLIENT', actor: { userId: clients.aruzhan.userId, source: 'CLIENT' } }).catch((e) => console.warn('  trial booking skipped:', (e as Error).message));
   // Daniyar attended a trial last week, has not bought yet (the automation creates a follow-up task).
-  const pastTrialSession = pastSessions.filter((s) => s.teacherId === teachers.michael.id).slice(-3)[0];
+  const pastTrialSession = pastSessions.filter((s) => s.teacherId === teachers.kirill.id).slice(-3)[0];
   if (pastTrialSession) {
     const ps = DateTime.fromJSDate(pastTrialSession.startsAt, { zone: TZ });
     travel(ps.minus({ days: 1 }));
@@ -713,18 +636,13 @@ async function seed(app: INestApplicationContext): Promise<void> {
   await crm.createTask({ title: 'Call Maria about renewal next Monday', clientId: clients.maria.id, priority: 'MEDIUM', dueAt: realNow.plus({ days: 4 }).toJSDate().toISOString(), assignedToId: adminUser.id }, admin);
   await crm.createTask({ title: 'Confirm Kaspi payment for Madina', clientId: clients.madina.id, priority: 'HIGH', dueAt: realNow.plus({ hours: 4 }).toJSDate().toISOString(), assignedToId: adminUser.id }, admin);
   await crm.createTask({ title: 'Prepare corporate offer for Gulnara (5 people, Business Club)', priority: 'MEDIUM', dueAt: realNow.plus({ days: 2 }).toJSDate().toISOString() }, ownerActor);
-  await prisma.clientActivity.create({ data: { clientId: clients.anna.id, type: 'note', title: 'Prefers evening sessions with Haven. Interested in an IELTS speaking group.', actorId: adminUser.id } });
+  await prisma.clientActivity.create({ data: { clientId: clients.anna.id, type: 'note', title: 'Prefers evening sessions with Joseph. Interested in an IELTS speaking group.', actorId: adminUser.id } });
 
   // ─── Announcements & broadcasts ───
   console.log('• Announcements, broadcasts, automations');
   travel(realNow.minus({ days: 3 }));
-  await announcements.create({ title: 'New Saturday sessions are now available', body: 'We added an Advanced Discussion group on Saturdays at 14:30 with Kevin. Book your seat in the schedule!', buttonLabel: 'See the schedule', buttonUrl: '/schedule', isPinned: true }, admin);
-  await announcements.create({ title: 'Welcome our new teacher, James', body: 'James from the USA now leads our online Speaking Club on Tuesdays and Thursdays at 13:00.', buttonLabel: 'Meet the teachers', buttonUrl: '/teachers' }, admin);
-  await announcements.create({
-    title: 'Business English Club is open',
-    body: 'Negotiations, presentations and small talk in English — every Tuesday and Thursday at 18:30 with Dante.',
-    audience: { match: 'all', rules: [{ field: 'category', op: 'in', value: ['BUSINESS', 'ADULT'] }] },
-  }, admin);
+  await announcements.create({ title: 'New Saturday sessions are now available', body: 'We added an Upper-Intermediate+ group on Saturdays at 16:00 with Joseph. Book your seat in the schedule!', buttonLabel: 'See the schedule', buttonUrl: '/schedule', isPinned: true }, admin);
+  await announcements.create({ title: 'Meet our teachers', body: 'See who leads the sessions and find the group that suits you.', buttonLabel: 'Meet the teachers', buttonUrl: '/teachers' }, admin);
   travel(realNow.minus({ days: 6 }).set({ hour: 12 }));
   const sent = await broadcasts.create({ title: 'New Speaking Club sessions are available', body: 'More evening groups this month! Book early — groups are limited to 7 people.', channels: ['IN_APP', 'PUSH'], kind: 'MARKETING', audience: { match: 'all', rules: [] } }, admin);
   await broadcasts.sendNow(sent.id, admin);

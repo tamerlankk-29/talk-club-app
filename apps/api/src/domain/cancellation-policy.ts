@@ -10,6 +10,8 @@ import { parseClock, zoned } from '../common/utils/time';
  * After the deadline (lateCancellation):
  *   BLOCK      — clients can no longer cancel themselves; staff still can (default).
  *   LOSE_VISIT — clients can cancel, but the visit is not returned.
+ * Staff can open cancellation for one session (snowfall, traffic): it is then free
+ * until N minutes before the start, whatever the usual deadline.
  */
 export interface CancellationPolicy {
   mode: 'PREVIOUS_DAY_AT' | 'HOURS_BEFORE';
@@ -34,7 +36,18 @@ export interface CancellationAssessment {
   blockedForClient: boolean;
 }
 
-export function cancellationDeadline(sessionStartsAt: Date, policy: CancellationPolicy, tz: string): Date {
+/** Until when staff opened free cancellation for this session; null when they did not. */
+export function cancellationOpenUntil(sessionStartsAt: Date, openMinutes: number | null | undefined): Date | null {
+  return openMinutes == null ? null : new Date(sessionStartsAt.getTime() - openMinutes * 60_000);
+}
+
+export function cancellationDeadline(sessionStartsAt: Date, policy: CancellationPolicy, tz: string, openMinutes?: number | null): Date {
+  const usual = usualDeadline(sessionStartsAt, policy, tz);
+  const opened = cancellationOpenUntil(sessionStartsAt, openMinutes);
+  return opened && opened > usual ? opened : usual;
+}
+
+function usualDeadline(sessionStartsAt: Date, policy: CancellationPolicy, tz: string): Date {
   if (policy.mode === 'HOURS_BEFORE') {
     return new Date(sessionStartsAt.getTime() - policy.hoursBefore * 3_600_000);
   }
@@ -52,8 +65,10 @@ export function assessCancellation(input: {
   policy: CancellationPolicy;
   tz: string;
   visitDeducted: boolean;
+  /** Set when staff opened cancellation for this session (Session.cancelOpenMinutes) */
+  openMinutes?: number | null;
 }): CancellationAssessment {
-  const deadline = cancellationDeadline(input.sessionStartsAt, input.policy, input.tz);
+  const deadline = cancellationDeadline(input.sessionStartsAt, input.policy, input.tz, input.openMinutes);
   const sessionStarted = input.now.getTime() >= input.sessionStartsAt.getTime();
   const pastDeadline = input.now.getTime() > deadline.getTime();
   const graceMs = Math.max(0, input.policy.graceMinutesAfterBooking) * 60_000;

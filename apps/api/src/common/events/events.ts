@@ -1,3 +1,5 @@
+import type { LocalizedText } from '../i18n/localized';
+
 /**
  * Domain events, published after the originating transaction commits.
  * Listeners (notifications, CRM pipeline, automations, waitlist, activity
@@ -11,6 +13,7 @@ export const Events = {
   AttendanceMarked: 'attendance.marked',
   SessionCancelled: 'session.cancelled',
   SessionUpdated: 'session.updated',
+  SessionCancellationOpened: 'session.cancellation_opened',
   SeatReleased: 'session.seat_released',
   SessionFull: 'session.full',
   MembershipActivated: 'membership.activated',
@@ -66,6 +69,15 @@ export interface SessionCancelledEvent {
   sessionId: string;
   affectedBookingIds: string[];
   reason: string | null;
+  actor: ActorRef;
+}
+
+export interface SessionCancellationOpenedEvent {
+  sessionId: string;
+  /** Bookings whose clients are told that they can cancel */
+  bookingIds: string[];
+  /** Why, in every language of the app */
+  reason: LocalizedText | null;
   actor: ActorRef;
 }
 

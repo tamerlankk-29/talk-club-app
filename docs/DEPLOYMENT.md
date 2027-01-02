@@ -116,7 +116,8 @@ problem (missing secret, dev-only flags enabled, …).
 1. Deploy and let migrations run. On first start the API creates the reference data: the
    Talk Club program, the Zheltoksan 118 location with offices 314–316, levels, group types,
    membership plans, payment methods, lead sources, notification templates, default
-   automations, legal document templates and the built-in roles.
+   automations, legal document templates and the built-in roles, then the club's teachers (names
+   only) and weekly schedule (`apps/api/src/database/club-schedule.ts`; rooms are not set).
 2. Create the owner account (one-off, refuses to run if a super admin already exists).
    `scripts/server-setup.sh` asks for the owner's e-mail, name and password and does this for you;
    by hand it is:
@@ -132,7 +133,7 @@ problem (missing secret, dev-only flags enabled, …).
    saves the recovery codes (two-factor sign-in is required for owners and admins).
 3. Replace the legal templates (Admin → Settings → Legal documents) with lawyer-approved texts.
 4. Fill in the club profile (replace the placeholder phone, e-mail and Instagram), opening hours,
-   map coordinates, teachers (photos, bios), plans and prices, and create the weekly templates
+   map coordinates, teachers (photos, bios), plans and prices, and check the weekly templates: rooms and sessions without a speaker
    (Admin → Schedule → Weekly templates).
    The club texts (About, How it works, Rules, FAQ) and the starting address, plan descriptions and
    lead sources come in English, Russian and Kazakh. Admin → Settings → App content has a language

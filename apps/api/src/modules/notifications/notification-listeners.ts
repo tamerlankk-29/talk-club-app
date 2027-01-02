@@ -9,6 +9,7 @@ import {
   MembershipActivatedEvent,
   PaymentConfirmedEvent,
   PaymentCreatedEvent,
+  SessionCancellationOpenedEvent,
   SessionCancelledEvent,
   SessionFullEvent,
   SessionUpdatedEvent,
@@ -108,6 +109,16 @@ export class NotificationListeners {
       for (const bookingId of e.affectedBookingIds) {
         const v = await this.vars.booking(bookingId);
         if (v) await this.notifications.notifyClient(v.clientId, { templateKey: 'session.cancelled', vars: v, data: { sessionId: e.sessionId } });
+      }
+    });
+  }
+
+  @OnEvent(Events.SessionCancellationOpened)
+  onCancellationOpened(e: SessionCancellationOpenedEvent) {
+    return this.safe('session.cancellation_opened', async () => {
+      for (const bookingId of e.bookingIds) {
+        const v = await this.vars.booking(bookingId);
+        if (v) await this.notifications.notifyClient(v.clientId, { templateKey: 'session.cancellation_open', vars: { ...v, reasonNote: e.reason ?? '' }, data: { sessionId: e.sessionId } });
       }
     });
   }

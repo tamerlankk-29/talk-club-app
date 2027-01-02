@@ -31,6 +31,8 @@ import {
   MyAttendanceDto,
   MyBookingsDto,
   MyBookingsQueryDto,
+  OpenCancellationDto,
+  OpenCancellationResultDto,
   SessionCancellationResultDto,
   SetConfirmationDto,
 } from './dto/booking.dto';
@@ -181,6 +183,22 @@ export class AdminBookingsController {
     @CurrentUser() user: AuthUser,
   ): Promise<SessionCancellationResultDto> {
     return this.bookings.cancelSession(id, dto, user);
+  }
+
+  @Post('sessions/open-cancellation')
+  @HttpCode(200)
+  @RequirePermissions('schedule.manage')
+  @ApiOperation({ summary: 'Let clients cancel for free until shortly before the start (snowfall, traffic) and ask them if they are coming' })
+  openCancellation(@Body() dto: OpenCancellationDto, @CurrentUser() user: AuthUser): Promise<OpenCancellationResultDto> {
+    return this.bookings.openCancellation(dto, user);
+  }
+
+  @Post('sessions/:id/close-cancellation')
+  @HttpCode(200)
+  @RequirePermissions('schedule.manage')
+  @ApiOperation({ summary: 'Back to the usual cancellation deadline (clients are not notified)' })
+  closeCancellation(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser): Promise<AdminSessionDetailDto> {
+    return this.bookings.closeCancellation(id, user);
   }
 
   @Post('sessions/:id/participants')

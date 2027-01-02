@@ -11,7 +11,7 @@ the end-to-end scenarios are covered by integration tests (see [TESTING.md](TEST
 - Opening hours ⚙️: Monday–Saturday 12:30–20:00, Sunday closed (Admin → Settings → Location & rooms).
 - A session lasts 90 minutes ⚙️ and holds up to 7 participants ⚙️. Saving a session warns (without blocking) when the room is too small, the teacher isn't marked available or is inactive, or the time is outside opening hours.
 - A room or a teacher can never be in two overlapping sessions — enforced by the database, not just the UI.
-- Weekly **templates** (e.g. Mon/Wed/Fri 18:30, Office 314, Intermediate, Michael) generate sessions 4 weeks ahead ⚙️, every night. Editing a template updates future generated sessions that were not edited by hand; sessions with bookings are never deleted by a template change.
+- Weekly **templates** (e.g. Mon/Wed/Fri 18:30, Office 314, Intermediate, Joseph) generate sessions 4 weeks ahead ⚙️, every night. Editing a template updates future generated sessions that were not edited by hand; sessions with bookings are never deleted by a template change.
 - A session's displayed status is computed, never stored: Scheduled (booking not open yet / closed) · Open · Almost full (≤ 2 seats ⚙️) · Full · In progress · Completed · Cancelled.
 
 ## Who can book what
@@ -60,6 +60,7 @@ Plans, prices and validity are editable (Admin → Memberships → Plans); chang
 - **Free cancellation** ⚙️: until **20:00 on the day before** the session (alternative mode: N hours before). Cancelling before the deadline returns the visit.
 - **After the deadline** ⚙️: by default clients can no longer cancel in the app (`BOOKING_LATE_CANCELLATION_FORBIDDEN`); staff still can, and may return the visit. Alternative mode: the client can cancel after confirming explicitly ("Cancel anyway", otherwise `BOOKING_LATE_CANCELLATION_CONFIRMATION_REQUIRED`), but the visit is **not** returned.
 - **Attendance confirmation** ⚙️ (default on): from 24 hours before the start the client is asked "Are you coming?" (day-before reminder, booking page). A booking the client makes after that moment counts as confirmed. Reception can set or remove the mark; teachers and reception see who confirmed and who did not. Changing the session time clears the confirmations. Not confirming has no consequence for the booking.
+- **Opened cancellation** (snowfall, rain, traffic): staff with `schedule.manage` can let clients cancel one session, or several sessions of a day, for free until 2 hours / 1 hour (default) / 30 minutes before the start, or until the start itself. The visit is returned as with a cancellation in time, so it does not start a membership. Booked clients get "Are you coming?" with the reason (optional) and earlier confirmations are cleared once; when staff only change the time, new answers stay. Staff can close it again; it also ends when the session moves to another day.
 - **Grace period** ⚙️ (default off): a booking cancelled within N minutes of being made is free even after the deadline.
 - **No-show**: a booked client who isn't marked present becomes a no-show; the visit stays used.
 - Clients can't cancel once the session has started; staff can (and may waive the penalty with `bookings.override`).

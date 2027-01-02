@@ -167,11 +167,13 @@ export function SessionCard({ session, showDate }: { session: ClientSession; sho
               {session.format === 'ONLINE' ? t.online : (session.room?.name ?? session.location.name)}
             </span>
           </div>
-          {session.teacher && (
+          {session.teacher ? (
             <div className="mt-2.5 flex items-center gap-2">
               <Avatar name={session.teacher.name} src={session.teacher.photoUrl} size="xs" />
               <span className="text-sm font-medium text-ink">{session.teacher.name}</span>
             </div>
+          ) : (
+            <p className="mt-2.5 text-sm text-muted">{t.teacherTba}</p>
           )}
           <div className="mt-3 flex items-center justify-between gap-3">
             <SeatsIndicator session={session} compact />

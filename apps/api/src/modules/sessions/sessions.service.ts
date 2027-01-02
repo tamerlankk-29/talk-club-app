@@ -164,6 +164,8 @@ export class SessionsService {
         endsAt,
         capacity,
         isDetached: before.templateId ? true : before.isDetached,
+        // Cancellation is opened because of that day's weather or traffic; another day has its usual deadline.
+        ...(localDate(startsAt, tz) === localDate(before.startsAt, tz) ? {} : { cancelOpenMinutes: null }),
       },
     });
 

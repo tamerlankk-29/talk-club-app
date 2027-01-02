@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ActorSource, AttendanceMethod, AttendanceStatus, BookingKind, BookingSource, BookingStatus, ClientCategory, WaitlistStatus } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, MaxLength, Min } from 'class-validator';
 import { SessionDto } from '../../sessions/dto/session.dto';
 
 // ─── Bookability (per viewer) ───
@@ -286,6 +286,50 @@ export class CancelSessionDto {
   @IsOptional()
   @IsBoolean()
   notifyClients?: boolean;
+}
+
+export const CANCELLATION_OPEN_CAUSES = ['SNOW', 'RAIN', 'TRAFFIC'] as const;
+export type CancellationOpenCause = (typeof CANCELLATION_OPEN_CAUSES)[number];
+
+export class OpenCancellationDto {
+  /** One session, or several, e.g. every session of a snowy day */
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsUUID(undefined, { each: true })
+  sessionIds: string[];
+
+  /** Clients can cancel for free until this many minutes before the start (default 60; 0 = until the start) */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(360)
+  minutesBefore?: number;
+
+  /** A ready-made reason, shown to each client in their language */
+  @ApiPropertyOptional({ enum: CANCELLATION_OPEN_CAUSES, enumName: 'CancellationOpenCause' })
+  @IsOptional()
+  @IsIn(CANCELLATION_OPEN_CAUSES)
+  cause?: CancellationOpenCause;
+
+  /** Own words instead of a ready-made reason; shown as written */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  reason?: string;
+
+  /** Ask booked clients whether they are coming (default true) */
+  @IsOptional()
+  @IsBoolean()
+  notifyClients?: boolean;
+}
+
+export class OpenCancellationResultDto {
+  /** Sessions where clients can now cancel */
+  opened: string[];
+  /** Sessions left as they were: cancelled, or already too close to the start */
+  skipped: string[];
+  clientsNotified: number;
 }
 
 export class ParticipantClientDto {

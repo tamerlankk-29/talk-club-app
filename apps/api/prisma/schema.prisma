@@ -885,6 +885,8 @@ model Session {
   isDetached            Boolean       @default(false) @map("is_detached")
   cancelledAt           DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   cancelReason          String?       @map("cancel_reason")
+  /// Staff opened free cancellation until this many minutes before the start; null = the usual deadline.
+  cancelOpenMinutes     Int?          @map("cancel_open_minutes")
   attendanceFinalizedAt DateTime?     @map("attendance_finalized_at") @db.Timestamptz(3)
   createdById           String?       @map("created_by_id") @db.Uuid
   createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)

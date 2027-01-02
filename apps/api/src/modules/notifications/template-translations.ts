@@ -29,6 +29,10 @@ export const TEMPLATE_TRANSLATIONS: Record<string, { ru: TemplateText; kk: Templ
     ru: { title: 'Занятие отменено', body: 'Занятие с {{teacherName}} ({{dateTime}}) отменено. Визит вернулся на абонемент.', buttonLabel: 'Записаться на другое' },
     kk: { title: 'Сабақ болдырылмады', body: '{{teacherName}} сабағы ({{dateTime}}) болдырылмады. Келу абонементіңізге қайтарылды.', buttonLabel: 'Басқа сабаққа жазылу' },
   },
+  'session.cancellation_open': {
+    ru: { title: 'Вы придёте на занятие?', body: '{{reasonNote}} {{sessionTitle}}, {{dateTime}}: бесплатно отменить запись можно до {{cancelUntil}}. {{confirmNote}}', buttonLabel: 'Приду или отменяю' },
+    kk: { title: 'Сабаққа келесіз бе?', body: '{{reasonNote}} {{sessionTitle}}, {{dateTime}}: жазылудан {{cancelUntil}} дейін тегін бас тартуға болады. {{confirmNote}}', buttonLabel: 'Келемін немесе бас тартамын' },
+  },
   'session.changed': {
     ru: { title: 'Занятие изменилось', body: '{{sessionTitle}} теперь {{dateTime}}, ведёт {{teacherName}}{{roomNote}}.', buttonLabel: 'Открыть запись' },
     kk: { title: 'Сабақ өзгерді', body: '{{sessionTitle}} енді {{dateTime}}, мұғалім: {{teacherName}}{{roomNote}}.', buttonLabel: 'Жазылуды ашу' },

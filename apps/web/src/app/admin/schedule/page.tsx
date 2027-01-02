@@ -1,12 +1,13 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { CalendarPlus, ChevronLeft, ChevronRight, Repeat } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight, CloudSnow, Repeat } from 'lucide-react';
 import { DateTime } from 'luxon';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Suspense, useMemo, useState } from 'react';
 import { AdminPage, FilterSelect, Toolbar } from '@/components/admin/page';
+import { OpenCancellationDialog } from '@/components/admin/open-cancellation-dialog';
 import { SessionFormDrawer, type SessionDraft } from '@/components/admin/session-form';
 import { Button, buttonClasses } from '@/components/ui/button';
 import { ErrorState, Skeleton } from '@/components/ui/feedback';
@@ -161,6 +162,8 @@ function Schedule() {
   const roomId = url.get('room') || undefined;
   const [draft, setDraft] = useState<SessionDraft | null>(url.get('new') === '1' ? {} : null);
 
+  const [opening, setOpening] = useState(false);
+
   const period = useMemo(() => {
     if (view === 'day') return { from: anchor.startOf('day'), to: anchor.endOf('day') };
     if (view === 'month') {
@@ -254,6 +257,11 @@ function Schedule() {
             <Repeat className="h-4 w-4" /> {tr.weeklyTemplates}
           </Link>
           {canManage && (
+            <Button variant="outline" size="sm" leftIcon={<CloudSnow className="h-4 w-4" />} onClick={() => setOpening(true)}>
+              {tr.openCancellation}
+            </Button>
+          )}
+          {canManage && (
             <Button size="sm" leftIcon={<CalendarPlus className="h-4 w-4" />} onClick={() => setDraft({ date: view === 'day' ? dayIso : undefined, teacherId })}>
               {tr.newSession}
             </Button>
@@ -312,6 +320,7 @@ function Schedule() {
       )}
       {canManage && <p className="text-xs text-muted">{tr.tipClickEmptySlot}</p>}
 
+      {opening && <OpenCancellationDialog open onOpenChange={setOpening} date={view === 'day' ? dayIso : undefined} />}
       <SessionFormDrawer open={!!draft} onOpenChange={(o) => !o && setDraft(null)} draft={draft ?? undefined} onSaved={(s) => router.push(`/admin/sessions/${s.id}`)} />
     </AdminPage>
   );

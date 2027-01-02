@@ -98,8 +98,10 @@ export class SessionDto {
   /** e.g. "Pre-Intermediate+" or "Elementary – Intermediate" */
   levelLabel: string;
   trialsAllowed: boolean;
-  /** Last moment for free cancellation under the current policy */
+  /** Last moment for free cancellation: the usual deadline, or later when staff opened cancellation */
   cancellationDeadline: Date;
+  /** Staff opened free cancellation for this session until this moment; null otherwise */
+  cancellationOpenUntil: Date | null;
   templateId: string | null;
 }
 

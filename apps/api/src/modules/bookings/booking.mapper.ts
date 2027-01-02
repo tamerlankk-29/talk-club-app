@@ -33,6 +33,7 @@ export function toBookingDto(
       policy,
       tz: row.session.location.timezone,
       visitDeducted: row.visitDeducted,
+      openMinutes: row.session.cancelOpenMinutes,
     });
     cancellation = {
       deadline: a.deadline,
@@ -42,7 +43,7 @@ export function toBookingDto(
       blockedByDeadline: a.blockedForClient && !a.sessionStarted,
     };
     if (confirmationPolicy.enabled) {
-      const c = confirmationState(row.session.startsAt, confirmationPolicy, ctx.now);
+      const c = confirmationState(row.session.startsAt, confirmationPolicy, ctx.now, row.session.cancelOpenMinutes);
       confirmation = {
         confirmedAt: row.confirmedAt,
         canConfirm: c.isOpen && !row.confirmedAt && row.session.status === 'SCHEDULED',

@@ -28,7 +28,7 @@ export const WORKING_HOURS = {
   '4': { open: '12:30', close: '20:00' },
   '5': { open: '12:30', close: '20:00' },
   '6': { open: '12:30', close: '20:00' },
-  '7': null,
+  '7': { open: '12:30', close: '15:30' },
 };
 
 /**
@@ -93,8 +93,8 @@ export async function ensureBaseline(prisma: PrismaClient): Promise<Baseline> {
   const groupTypeDefs: Array<[keyof Baseline['groupTypes'], string, string, ClientCategory[], string]> = [
     ['speaking', 'Speaking Club', 'Conversation practice in small groups with a native speaker.', [], '#6D28D9'],
     ['business', 'Business Club', 'Business English: meetings, negotiations, presentations and networking.', ['ADULT', 'BUSINESS'], '#0EA5E9'],
-    ['teens', 'Teens Club', 'Speaking club for teenagers (13–17).', ['TEEN'], '#F97316'],
-    ['kids', 'Kids Club', 'Playful English conversation for children.', ['CHILD'], '#22C55E'],
+    ['teens', 'Teens Club', 'Speaking club for teenagers (13–17).', ['TEEN', 'CHILD'], '#F97316'],
+    ['kids', 'Kids Club', 'Playful English conversation for children.', ['CHILD', 'TEEN'], '#22C55E'],
   ];
   const groupTypes = {} as Baseline['groupTypes'];
   for (const [index, [key, name, description, categories, color]] of groupTypeDefs.entries()) {

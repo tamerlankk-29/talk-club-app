@@ -1,4 +1,6 @@
+import type { LocalizedText } from '../../common/i18n/localized';
 import type { Locale } from '../../common/utils/locale';
+import type { CancellationOpenCause } from './dto/booking.dto';
 
 /** Texts the booking screens show as they come from the API, in the member's language. */
 export const BOOKING_TEXTS: Record<
@@ -56,4 +58,11 @@ export const BOOKING_TEXTS: Record<
     bookingCancelled: 'Жазылу тоқтатылады.',
     calendar: { with: (t) => `, ${t}`, level: 'Деңгей', room: 'Кабинет', join: 'Сілтеме', online: 'Онлайн' },
   },
+};
+
+/** Ready-made reasons for opening cancellation, shown to clients in their language. */
+export const CANCELLATION_OPEN_REASONS: Record<CancellationOpenCause, LocalizedText> = {
+  SNOW: { en: 'Heavy snowfall in the city.', ru: 'В городе сильный снегопад.', kk: 'Қалада қар қатты жауып тұр.' },
+  RAIN: { en: 'Heavy rain in the city.', ru: 'В городе сильный дождь.', kk: 'Қалада жаңбыр қатты жауып тұр.' },
+  TRAFFIC: { en: 'Heavy traffic in the city.', ru: 'В городе сильные пробки.', kk: 'Қалада кептеліс көп.' },
 };
