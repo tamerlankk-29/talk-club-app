@@ -458,7 +458,7 @@ function NewLeadDrawer({ open, onOpenChange, onCreated }: { open: boolean; onOpe
           </Field>
         </div>
         <Field label={tr.preferredDays}>
-          <ChipGroup size="sm" multiple options={[1, 2, 3, 4, 5, 6].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))} value={f.days} onChange={(v) => setF({ ...f, days: v as number[] })} />
+          <ChipGroup size="sm" multiple options={[1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))} value={f.days} onChange={(v) => setF({ ...f, days: v as number[] })} />
         </Field>
         <Field label={tr.preferredTime}>
           <ChipGroup size="sm" multiple options={(['AFTERNOON', 'EVENING'] as const).map((t) => ({ value: t, label: TIME_OF_DAY_LABELS[t] }))} value={f.times} onChange={(v) => setF({ ...f, times: v as S<'TimeOfDay'>[] })} />

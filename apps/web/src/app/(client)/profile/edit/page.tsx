@@ -154,7 +154,7 @@ function ProfileForm({ profile }: { profile: ClientProfile }) {
         <ChipGroup
           size="sm"
           multiple
-          options={[1, 2, 3, 4, 5, 6].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))}
+          options={[1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))}
           value={form.preferredDays}
           onChange={(v) => setForm({ ...form, preferredDays: v as number[] })}
         />

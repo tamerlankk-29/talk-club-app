@@ -138,7 +138,7 @@ function TrialRequestForm() {
           </Select>
         </Field>
         <Field label={t.days}>
-          <ChipGroup size="sm" multiple options={[1, 2, 3, 4, 5, 6].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))} value={form.days} onChange={(v) => setForm({ ...form, days: v as number[] })} />
+          <ChipGroup size="sm" multiple options={[1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))} value={form.days} onChange={(v) => setForm({ ...form, days: v as number[] })} />
         </Field>
         <Field label={t.time}>
           <ChipGroup

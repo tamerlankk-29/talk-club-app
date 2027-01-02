@@ -27,7 +27,7 @@ export function RegistrationForm({
   onDone: (tokens: AuthTokens) => void;
 }) {
   const t = useT(authMessages);
-  const DAY_OPTIONS = [1, 2, 3, 4, 5, 6].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }));
+  const DAY_OPTIONS = [1, 2, 3, 4, 5, 6, 7].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }));
   const TIME_OPTIONS = (['MORNING', 'AFTERNOON', 'EVENING'] as const).map((v) => ({ value: v, label: TIME_OF_DAY_LABELS[v] }));
   const FORMAT_OPTIONS = (['OFFLINE', 'ONLINE', 'ANY'] as const).map((f) => ({ value: f, label: FORMAT_LABELS[f] }));
   const { data: levels } = useLevels();
