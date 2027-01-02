@@ -76,8 +76,8 @@ npm run dev:web                             # terminal 3 — web on http://local
 | Admin | `admin@talkclub.kz` | `TalkClub2026!` |
 | Manager | `manager@talkclub.kz` | `TalkClub2026!` |
 | Marketing | `marketing@talkclub.kz` | `TalkClub2026!` |
-| Teacher (Michael) | `michael@talkclub.kz` | `TalkClub2026!` |
-| Teacher (Kevin) | `kevin@talkclub.kz` | `TalkClub2026!` |
+| Teacher (Kirill) | `kirill@talkclub.kz` | `TalkClub2026!` |
+| Teacher (Joseph) | `joseph@talkclub.kz` | `TalkClub2026!` |
 | Client (Tamerlan) | phone `+7 701 555 01 01` (the SMS code is shown on screen in dev) or `tamerlan@example.com` | `Client2026!` |
 | Parent with a child profile | phone `+7 701 555 01 10` or `aigerim@example.com` | `Client2026!` |
 

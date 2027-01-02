@@ -97,7 +97,7 @@ export default function SessionPage() {
         </div>
       </Card>
 
-      {s.teacher && (
+      {s.teacher ? (
         <Link href={`/teachers/${s.teacher.id}`} className="block">
           <Card className="flex items-center gap-4 transition hover:border-brand-200">
             <Avatar name={s.teacher.name} src={s.teacher.photoUrl} size="lg" />
@@ -108,6 +108,8 @@ export default function SessionPage() {
             </div>
           </Card>
         </Link>
+      ) : (
+        <Card className="text-sm text-muted">{t.teacherTba}</Card>
       )}
 
       {s.description && (

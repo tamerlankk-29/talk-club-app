@@ -98,6 +98,7 @@ export const sessionMessages = defineMessages({
     // Attendance confirmation
     areYouComing: 'Are you coming?',
     areYouComingText: 'Confirm, so the teacher knows to expect you.',
+    teacherTba: 'Speaker to be announced',
     yesComing: "Yes, I'm coming",
     notComing: "I can't come",
     comingOrCancel: (time: string) => `Please answer: confirm, or cancel for free until ${time}.`,
@@ -258,6 +259,7 @@ export const sessionMessages = defineMessages({
     noCancelAnymore: 'Отменить эту запись в приложении нельзя: срок отмены уже прошёл.',
     areYouComing: 'Вы придёте?',
     areYouComingText: 'Подтвердите, чтобы преподаватель вас ждал.',
+    teacherTba: 'Преподаватель уточняется',
     yesComing: 'Да, приду',
     notComing: 'Не смогу прийти',
     comingOrCancel: (time) => `Ответьте, пожалуйста: подтвердите или бесплатно отмените запись до ${time}.`,
@@ -415,6 +417,7 @@ export const sessionMessages = defineMessages({
     noCancelAnymore: 'Бұл жазылудан қолданбада бас тарту мүмкін емес: мерзімі өтіп кетті.',
     areYouComing: 'Келесіз бе?',
     areYouComingText: 'Мұғалім сізді күтуі үшін растаңыз.',
+    teacherTba: 'Мұғалім нақтылануда',
     yesComing: 'Иә, келемін',
     notComing: 'Келе алмаймын',
     comingOrCancel: (time) => `Жауап беріңізші: растаңыз немесе ${time} дейін тегін бас тартыңыз.`,
